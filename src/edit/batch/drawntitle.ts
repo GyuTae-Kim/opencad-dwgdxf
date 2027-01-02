@@ -216,6 +216,8 @@ class Reader {
     // 표의 머리글이면 제 칸이 아니다
     if (this.header(c, s.q, h)) return null;
     const [right, below, above, left] = [s.q, (s.q + 3) % 4, (s.q + 1) % 4, (s.q + 2) % 4].map((d) => this.look(c, d, h, l.role)) as [Look, Look, Look, Look];
+    // 도면명 칸의 아래나 오른쪽에 훨씬 큰 글자로 적은 「설계」 · 「SCALE」은 그 도면의 이름이지 칸의 이름이 아니다: 이웃한 칸을 그 값으로 읽지 않는다. 이름의 칸에는 다른 말로 적은 이름이 함께 있을 수 있다(834차)
+    if ([above, left].some((x) => x.kind === 'label' && x.k!.labels.every((p) => (p.l.role === 'name' || p.l.role === 'project') && h >= 1.2 * p.s.w.h) && x.k!.plain.every((p) => h >= 1.2 * p.w.h))) return null;
     const colon = COLON.test(s.w.text);
     // 이름 뒤에 쌍점을 찍는 도면에서 옆 칸도 「무엇 : 무엇」이면 그 칸은 저의 이름과 값이다
     const other = (x: Look): boolean => colon && x.kind === 'value' && x.k!.plain.some((p) => PAIR.test(p.w.text));

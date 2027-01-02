@@ -9,7 +9,7 @@ import { prefSet } from '../src/app/prefstore';
 import { roomsOf } from '../src/app/roomcmd';
 import { wallsOf } from '../src/app/wallqty';
 import { MODEL_SPACE } from '../src/core/model';
-import { overlay } from '../src/edit/bill/overlay';
+import { agreed, overlay, trustOf } from '../src/edit/bill/overlay';
 import type { Piece } from '../src/edit/zone/cut';
 import { pickerOf } from './app/nestmodel';
 import { PlanDoc, planApp } from './plansheet';
@@ -267,4 +267,61 @@ it('방 면적표: 앞 판에서 연 적이 없으면 지금 판의 방 자리�
   expect([d.sought, told(d)]).toEqual([{ side: 'was', n: 1, lost: 0 }, [['강마루', '22.800', 0, 0.76, '22.040', 'exact'], ['PVC', '19.600', 7.6, 0.4, '26.800', 'exact'], ['벽지', '47.040', 18.24, 0.96, '64.320', 'exact'], ['텍스', '22.800', 0, 0.76, '22.040', 'exact']]]);
   // 다시 잰 방은 목록에도 기록에도 남지 않는다
   expect([rooms.known(t.was), list.rooms.length]).toEqual([undefined, 2]);
+});
+
+describe('834차: 두 판의 원점', () => {
+  it('근거가 모자라거나 비슷하게 맞는 거리가 둘이면 권하지 않는다', () => {
+    const t = (n: number, stay: number, of: number, next = stay): string => trustOf({ x: 0, y: 0, n, stay, of, next });
+    expect({
+      넷넘게: t(8, 0, 10, 3), 하나뿐: t(1, 0, 9), 셋: t(3, 0, 6), 셋에하나안됨: t(6, 0, 30, 1), 비슷한것이둘: t(10, 0, 12, 9), 겉벽만그대로: t(2, 1, 8), 셋대하나: t(3, 1, 9), 그대로가더많음: t(5, 5, 9), 아무것도안맞음: t(0, 0, 9), 부재셋이모두바뀜: t(0, 0, 3), 그대로인것도많음: t(6, 5, 9), 많이옮김: t(12, 1, 40, 3),
+    }).toEqual({ 넷넘게: 'move', 하나뿐: 'ask', 셋: 'ask', 셋에하나안됨: 'ask', 비슷한것이둘: 'ask', 겉벽만그대로: 'keep', 셋대하나: 'keep', 그대로가더많음: 'keep', 아무것도안맞음: 'ask', 부재셋이모두바뀜: 'keep', 그대로인것도많음: 'ask', 많이옮김: 'ask' });
+  });
+  it('이름은 둘 넘게, 셋에 둘 넘게 한 거리를 말할 때만', () => {
+    const m = (...l: number[]): Map<string, number> => new Map(l.map((v, i) => [`X${i + 1}`, v]));
+    expect([agreed(m(0, 5000, 9000), m(700, 5700, 9700), 5), agreed(m(0, 5000, 9000, 12000), m(700, 5700, 9700, 12100), 5), agreed(m(0, 5000), m(700, 5900), 5), agreed(m(0), m(700), 5)]).toEqual([{ d: 700, names: ['X1', 'X2', 'X3'] }, { d: 700, names: ['X1', 'X2', 'X3'] }, null, null]);
+  });
+  // 폭이 600 늘고 칸막이를 옮긴 평면: 왼쪽 벽이 맞는 거리와 오른쪽 벽이 맞는 거리가 하나씩이라 많이 겹친 쪽이 맞는 쪽이 아니다
+  const grown = (w: number, x: number, at: XY, axes = false): PlanDoc => {
+    const d = new PlanDoc();
+    d.doc.header.set('$INSUNITS', 4);
+    d.at = { x: at[0], y: at[1], s: 1, turn: 0 };
+    d.layer('벽체').path([-200, -200], [w + 200, -200], [w + 200, 4000], [-200, 4000], [-200, -200]);
+    d.path([0, 0], [x, 0], [x, 3800], [0, 3800], [0, 0]);
+    d.path([x + 100, 0], [w, 0], [w, 3800], [x + 100, 3800], [x + 100, 0]);
+    d.layer('글').text('화장실', x / 2, 1900, { h: 200, align: 1 });
+    if (axes) {
+      d.layer('중심선');
+      [-100, x + 50, w + 100].forEach((v, i) => d.axis(['X1', 'X1a', 'X2'][i]!, v, false, -2500, 5000));
+      [-100, 3900].forEach((v, i) => d.axis(`Y${i + 1}`, v, true, -2500, w + 1500));
+    }
+    return d;
+  };
+  it('모르면 답하지도 권하지도 않고, 맞추면 답한다', async () => {
+    const { d } = await walls(grown(6000, 2000, [0, 0]), grown(6600, 2400, [12000, -700]));
+    expect([d.delta, d.asks.align, d.guess, d.vague?.stay]).toEqual([null, true, null, 0]);
+    d.put({ align: { on: true, x: 12000, y: -700, sure: true } });
+    await d.load();
+    // 둘레 벽의 오른쪽 4.0 m가 옮겨 가고 위아래가 0.6 m씩 늘었다(높이 2.7)
+    expect([d.asks.align, told(d).filter((r) => (r as string[])[0] === '200 mm \u00b7 벽체').map((r) => (r as unknown[]).slice(2, 4))]).toEqual([false, [[13.5, 10.26]]]);
+  });
+  it('원점이 같으면 묻지 않는다', async () => {
+    const { d } = await walls(grown(6000, 2000, [0, 0]), grown(6600, 2400, [0, 0]));
+    expect([d.asks.align, !!d.delta, d.guess && [d.guess.x, d.guess.y]]).toEqual([false, true, [0, 0]]);
+  });
+  it('두 판에 같은 이름의 축이 있으면 그것이 먼저다: 옮긴 축 하나는 빼고', async () => {
+    const { d } = await walls(grown(6000, 2000, [0, 0], true), grown(6000, 2400, [12000, -700], true));
+    expect([d.delta, d.guess && [d.guess.x, d.guess.y, d.guess.by, d.guess.names]]).toEqual([null, [12000, -700, 'axis', ['X1', 'X2', 'Y1', 'Y2']]]);
+    d.put({ align: { on: true, x: 12000, y: -700 } });
+    await d.load();
+    expect([d.asks.align, !!d.delta]).toEqual([false, true]);
+  });
+  it('축이 없고 이름과 크기가 같은 구역이 있으면 그것이다', async () => {
+    const t = await walls(grown(6000, 2000, [0, 0]), grown(6600, 2400, [12000, -700]));
+    const zone = (x: number, y: number): { name: string; h: string; pts: [number, number][] } => ({ name: '1공구', h: '', pts: [[x - 200, y - 200], [x + 3000, y - 200], [x + 3000, y + 4000], [x - 200, y + 4000]] });
+    const old = billFor(t.app, t.was);
+    old.set({ zones: { ...old.cfg.zones, on: true, list: [zone(0, 0)] } });
+    t.bill.set({ zones: { ...t.bill.cfg.zones, on: true, list: [zone(12000, -700)] } });
+    await t.d.load();
+    expect(t.d.guess && [t.d.guess.x, t.d.guess.y, t.d.guess.by, t.d.guess.names]).toEqual([12000, -700, 'zone', ['1공구']]);
+  });
 });

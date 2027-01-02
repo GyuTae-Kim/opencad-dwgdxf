@@ -430,6 +430,7 @@ const ARIA_SITES: Record<string, number> = {
   // 832차 +6: 구역마다 보기(보이는 이름 뒤에 말), 그 구역만 볼 때의 줄, 구역의 이름 칸(보이는 번호와 함께)과 앞뒤 화살표와 빼기
   'app/bill-ui.ts': 18,
   'app/billdiff-ui.ts': 7,
+  'app/bim-ui.ts': 6,
   // 819차: 판과 닫기(그림뿐), 벽마다의 그림 묶음, 모르는 자리의 단추(보이는 글 앞에 무엇인지), 개구부 하나의 묶음, 이름 읽기
   // 820차 +1: 어느 방의 것인지 고르는 단추(보이는 방의 이름 앞에 전개도의 이름)
   'app/elev-ui.ts': 7,
@@ -481,6 +482,6 @@ describe("src의 'aria-label' 자리는 353차 표 그대로(새 자리는 보�
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(got).toEqual(ARIA_SITES);
-    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(547);
+    expect(Object.values(ARIA_SITES).reduce((a, b) => a + b, 0)).toBe(553);
   });
 });

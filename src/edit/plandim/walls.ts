@@ -384,6 +384,35 @@ function aligned(walls: readonly Wall[]): Wall[] {
   return out;
 }
 
+/**
+ * 벽의 마구리를 두 토막으로 나눠 그린 것이 1 mm 안에서 꺾여 있으면 한 줄로 잇는다(834차): 줄의 방향이 조금 달라 한 토막만 벽 끝으로 보고, 두께 300인 벽의 창 자리를 176으로 읽었다.
+ * 두 끝이 만나는 데에 다른 선이 없고, 이은 길이가 벽의 두께 안이고, 이은 줄에서 만나던 점이 벗어난 것이 1 mm 안일 때만. 꼭 한 줄인 것은 그대로 둔다
+ * 일의 양: 선마다 그 두 끝에 닿은 것만
+ */
+function spliced(walls: readonly Wall[]): { walls: Wall[]; gone: number[] } {
+  const ends = near(walls.flatMap((w, i) => [w.a, w.b].map((p) => ({ i, p }))), (x) => x.p, SAME);
+  const dead = new Set<number>();
+  const made: Wall[] = [];
+  walls.forEach((w, i) => {
+    if (dead.has(i) || dist(w.a, w.b) > THICK) return;
+    for (const [p, from] of [[w.a, w.b], [w.b, w.a]] as const) {
+      const at = ends(p).filter((x) => x.i !== i && dist(x.p, p) <= SAME / 2);
+      const o = at.length === 1 && !dead.has(at[0]!.i) ? walls[at[0]!.i]! : null;
+      if (!o) continue;
+      const to = at[0]!.p === o.a ? o.b : o.a;
+      const long = dist(from, to);
+      const d = minus(to, from);
+      const off = [p, at[0]!.p].map((q) => Math.abs(cross(d, minus(q, from))) / long);
+      if (long > THICK || long < dist(w.a, w.b) + dist(o.a, o.b) - SAME || Math.max(...off) > SAME / 3 || Math.max(...off) < 0.01) continue;
+      dead.add(i).add(at[0]!.i);
+      made.push({ a: from, b: to, at: dist(o.a, o.b) > dist(w.a, w.b) ? o.at : w.at });
+      return;
+    }
+  });
+  const kept = new Set(made.map((m) => m.at));
+  return { walls: dead.size ? [...walls.filter((_, i) => !dead.has(i)), ...made] : [...walls], gone: [...dead].map((i) => walls[i]!.at).filter((at) => !kept.has(at)) };
+}
+
 /** 이 도면층들을 벽으로 볼 때의 평면. 벽이 없으면 null. mixed = 그 도면층의 이름이 벽을 말하지 않아 창과 문도 함께 그렸을 수 있다 */
 export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: ReadonlySet<Stroke> = new Set(), mixed = false): PlanRead | null {
   const list = ink.strokes.map((s, at) => ({ s, at })).filter(({ s }) => isWall(s.layer) && !axisAt.has(s) && !isAxis(s) && !said(s));
@@ -425,14 +454,15 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
     });
   });
   const symbols = mixed ? symbolsIn(drawn, ink.strokes) : new Set<number>();
-  const walls = aligned(drawn.filter((w) => !symbols.has(w.at)));
+  const one = spliced(drawn.filter((w) => !symbols.has(w.at)));
+  const walls = aligned(one.walls);
   if (!walls.length && !bends.length) return null;
   const boxOf = ({ a, b }: { a: Vec2; b: Vec2 }): { minX: number; minY: number; maxX: number; maxY: number } => ({ minX: Math.min(a.x, b.x), minY: Math.min(a.y, b.y), maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y) });
   const tree = boxTree(walls.length, (i) => boxOf(walls[i]!));
   const touching = (t: BoxTree, x0: number, y0: number, x1: number, y1: number): number[] => climb(t, (a, b, c, d) => a <= x1 && c >= x0 && b <= y1 && d >= y0, Infinity)!;
 
   // --- 문과 창의 그림 -----------------------------------------------------------------
-  const seen = new Set(walls.map((w) => w.at));
+  const seen = new Set([...walls.map((w) => w.at), ...one.gone]);
   const marks: { a: Vec2; b: Vec2; says: Says; r: number; dashed?: boolean; swing?: Swing }[] = [];
   /** 열린 문짝의 선들 */
   const leaves: { a: Vec2; b: Vec2 }[] = [];

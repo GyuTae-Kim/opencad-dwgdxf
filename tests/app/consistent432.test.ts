@@ -141,7 +141,7 @@ const KEPT_SHARED: Record<string, string[]> = {
   // 시작 화면 「새 도면 (mm)」(같은 NEW에 단위 인자 — 「인치」 단추는 그림 없음)
   new: ['NEW metric'],
   open: ['RECOVER', 'SCRIPT', 'XOPEN'],
-  save: ['COMPAREEXPORT', 'EXPORT', 'SAVEALL', 'SAVEAS', 'WBLOCK'],
+  save: ['COMPAREEXPORT', 'EXPORT', 'IFCEXPORT', 'SAVEALL', 'SAVEAS', 'WBLOCK'],
   undo: ['LAYERP', 'RSCRIPT'],
   redo: ['ATTSYNC', 'DIMREGEN', 'RESETBLOCK', 'RESUME', 'UPDATEFIELD'],
   eye: ['CONSTRAINTBAR', 'DCDISPLAY', 'LAYWALK', 'UNISOLATEOBJECTS'],

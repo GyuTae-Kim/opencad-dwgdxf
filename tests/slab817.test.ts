@@ -135,6 +135,11 @@ describe('기초', () => {
     // 옆과 끝 13.2 m에서 맞닿은 만큼(1.5 m · 2 m)을 뺀 것에 0.3을 곱한다. F1은 8 m × 0.5에서 같은 만큼 × 0.3을 뺀다
     for (const [from, met] of [[-500, 1.5], [2000, 2]] as const) for (const at of [4500, 3000]) expect([from, at, rows(beside(from, at)), why(beside(from, at))]).toEqual([from, at, [['F1', '2000\u00d72000\u00d7500', 1, 4, 2, +(4 - met * 0.3).toFixed(2)], ['WF1', '600\u00d7300', 1, 3.6, 1.08, +((13.2 - met) * 0.3).toFixed(2)]], []]);
   });
+  it('독립기초가 줄기초의 끝을 일부만 막으면 거기 닿은 주근만 정착한다(834차)', () => {
+    // WF1(폭 600, 길이 방향 3-D13)은 x 0 ~ 6,000. 가닥은 y 80 · 300 · 520. F1이 오른쪽 끝의 y 200부터를 막으면 맨 아래 가닥의 끝은 드러난다: 정착 40 × 13 대신 피복 80을 뺀다
+    const run = (y: number): number => plan(FOOT, (d) => (d.layer('기초'), d.rect([6000, y, 8000, y + 2000]), d.path([6000, 0], [0, 0], [0, 600], [6000, 600]), d.path([6000, 0], [6000, Math.min(600, Math.max(0, y))]), mark(d, ['F1', 6300, y + 1700], ['WF1', 2000, 800]))).rows.find((r) => r.name === 'WF1')!.steel.find((x) => x.d === 13)!.run;
+    expect(+(run(-700) - run(200)).toFixed(3)).toBe(0.6);
+  });
   it('독립기초에 맞닿은 줄기초를, 폭이 같은 기둥 · 기초가 일부만 막은 끝 · 기초를 지나 이어지는 귀에서도 한 번만 센다(828차)', () => {
     const more = [...FOOT, ['WF2', '1000', '300', 'D13@200', '3-D13'], ['WF3', '600', '400', 'D13@200', '3-D13']];
     const at = (turn: number, draw: (d: PlanDoc) => void) => plan(more, (d) => ((d.at = { ...d.at, turn }), d.layer('기초'), draw(d)));

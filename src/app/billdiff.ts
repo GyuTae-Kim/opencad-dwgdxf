@@ -4,7 +4,7 @@
  *  - 두 판의 설정(높이 · 여유 · 할증)이 다르면 무엇이 다른지 말하고, 어느 쪽으로 둘 다 셀지 고르기 전에는 답하지 않는다. 사람이 자리마다 정한 것(문인지 창인지 · 방의 천장 높이)은 저마다의 도면 것을 쓴다
  *  - 단위나 원점이 다르면 얼마나 다른지 말하고, 맞출지 고르기 전에는 답하지 않는다
  *  - 한쪽에서 읽지 못한 것은 늘거나 준 것이라고 하지 않는다: 선은 그대로 있는데 읽은 것이 없는 데를 따로 센다
- *  - 벽 · 방의 마감 · 타일 · 천장 · 바르는 것 · 철골 · 포장까지다. 나머지 물량은 들지 않는다고 말한다
+ *  - 벽 · 방의 마감 · 타일 · 천장 · 바르는 것 · 철골 · 포장과, 보 · 기둥 · 기초 · 슬래브 · 지붕(834차)이다. 나머지 물량은 들지 않는다고 말한다
  *  - 도면은 표나 그림을 넣을 때만 바뀐다
  */
 import { MODEL_SPACE, type Vec2 } from '../core/model';
@@ -12,9 +12,10 @@ import { INSUNITS_NAMES, unitSettings } from '../core/units';
 import { type Bill, type BillOpts, type Price, type Take, billOf, dec, grouped, text as plainText } from '../edit/bill/calc';
 import type { BillCfg } from '../edit/bill/mark';
 import { type Delta, type Row, type Spot, deltaOf, isChanged, signed } from '../edit/bill/delta';
-import { type Shape, carried, shiftOf } from '../edit/bill/overlay';
+import { type Shape, type Shift, agreed, carried, shiftOf, trustOf } from '../edit/bill/overlay';
 import { isBasisMark } from '../edit/basis/mark';
 import type { ExtractResult } from '../edit/extract';
+import { type AxisPlan, type Ink, axesOf, axisPlans } from '../edit/plandim/axes';
 import { isPlanMark } from '../edit/plandim/mark';
 import { fixed } from '../edit/points/frame';
 import { Grid, far, toSeg } from '../edit/runs/plane';
@@ -29,11 +30,15 @@ import type { DocState } from './docstate';
 import { KEY as ELEV } from './elev';
 import type { Rect } from './endless';
 import { fileGet, fileLend, filePut } from './filekeep';
+import { KEY as FRAME, frameOf, knownFrame } from './frame';
 import { uiFill, uiText } from './i18n-text';
+import { nameOrder } from './nameorder';
 import { inkOf } from './planink';
 import { KEY as PAVE, knownPave, paveFor } from './pave';
 import { askedRooms, openedRooms, roomsOf } from './roomcmd';
+import { KEY as ROOF, knownRoof, roofOf } from './roof';
 import { scaledFinish } from './roomfinish';
+import { KEY as SLAB, knownSlab, slabOf } from './slab';
 import { KEY as STEEL, knownSteel, steelOf } from './steel';
 import { KEY as TILE, knownTiles, tilesOf } from './tile';
 import { KEY as WALL, knownWalls, wallsOf } from './wallqty';
@@ -42,7 +47,7 @@ import { mmOf, readZones } from './zones';
 const KEY = 'opencad.billdiff.v1';
 const EVERY: Rect = [-1e12, -1e12, 1e12, 1e12];
 /** 견주는 물량들 */
-export const COMPARED = ['wall', 'room', 'tile', 'ceil', 'coat', 'steel', 'pave'] as const satisfies readonly Source[];
+export const COMPARED = ['wall', 'room', 'tile', 'ceil', 'coat', 'steel', 'pave', 'frame', 'slab', 'roof'] as const satisfies readonly Source[];
 type Src = (typeof COMPARED)[number];
 type Side = 'was' | 'now';
 const SIDES = ['was', 'now'] as const;
@@ -50,12 +55,14 @@ type Obj = Record<string, unknown>;
 
 /** 자리마다 정한 것: 두 도면의 것을 저마다 쓴다. 나머지가 견줄 때 같아야 하는 설정이다 */
 const PLAN_SPOTS = ['mm', 'area', 'own', 'rooms', 'highs'];
-const SPOTS: Record<Exclude<Src, 'room'>, string[]> = { wall: ['mm', 'area', 'own'], steel: ['mm', 'area', 'own'], pave: ['mm', 'picks', 'hands'], coat: ['rooms', 'walls', ...PLAN_SPOTS.map((k) => `plan.${k}`)], ceil: ['rooms', ...PLAN_SPOTS.map((k) => `plan.${k}`)], tile: ['walls', 'floors', 'shapes', 'own', ...PLAN_SPOTS.map((k) => `elev.${k}`)] };
+const SPOTS: Record<Exclude<Src, 'room'>, string[]> = { wall: ['mm', 'area', 'own'], steel: ['mm', 'area', 'own'], frame: ['mm', 'area', 'own'], slab: ['mm', 'area'], roof: ['mm', 'picks', 'faces', 'edges', 'rims'], pave: ['mm', 'picks', 'hands'], coat: ['rooms', 'walls', ...PLAN_SPOTS.map((k) => `plan.${k}`)], ceil: ['rooms', ...PLAN_SPOTS.map((k) => `plan.${k}`)], tile: ['walls', 'floors', 'shapes', 'own', ...PLAN_SPOTS.map((k) => `elev.${k}`)] };
 /** 물량을 바꾸지 않는 고르기: 그림에 적는 것과 정척 */
-const LOOKS = new Set(['sizes', 'stock', 'plan.scale', 'plan.mode', 'plan.dims', 'plan.words', 'plan.sign', 'plan.skirt', 'plan.mould', 'elev.scale', 'elev.mode', 'elev.dims', 'elev.words', 'elev.sign', 'elev.skirt', 'elev.mould']);
+const LOOKS = new Set(['sizes', 'steel.stock', 'eave', 'draft', 'yard', 'slab.room', 'plan.scale', 'plan.mode', 'plan.dims', 'plan.words', 'plan.sign', 'plan.skirt', 'plan.mould', 'elev.scale', 'elev.mode', 'elev.dims', 'elev.words', 'elev.sign', 'elev.skirt', 'elev.mould']);
 /** 설정의 이름: 그 판의 칸에 적힌 말 */
 const NAMES: Record<string, string> = {
   tall: '벽 높이(mm)', door: '문 높이(mm)', window: '창 높이(mm)', times: '같은 층의 수', cut: '기둥이 있는 데', plies: '속에 줄이 더 있는 벽', walls: '벽의 도면층', kinds: '종류마다 넣은 값', given: '창호표', sched: '창호표', layers: '도면층',
+  'frame.tall': '층고(mm)', 'frame.slab': '슬래브 두께(mm)', first: '슬래브와 겹치는 두께', sides: '슬래브가 닿는 보의 옆', per: '슬래브의 두께', coverB: '보의 피복(mm)', coverC: '기둥의 피복(mm)', 'frame.anchor': '주근의 정착(지름의 배)', 'slab.anchor': '정착(지름의 배)', 'frame.lap': '이음 길이(지름의 배)', 'slab.lap': '이음 길이(지름의 배)', 'frame.extra': '잘라 낸 주근의 여장(지름의 배)', 'slab.extra': '잘라 낸 상부근의 여장(지름의 배)', 'frame.hook': '갈고리 하나(지름의 배)', 'slab.hook': '띠철근의 갈고리(지름의 배)', turns: '나선의 두 끝에서 더 감는 수', 'frame.zone': '보의 단부(안목 길이의 %)', 'slab.zone': '슬래브의 단부(짧은 쪽 안목 길이의 %)', zoneC: '기둥의 단부(mm)', 'frame.inset': '첫 늑근까지(mm)', 'slab.inset': '슬래브의 첫 가닥까지(mm)', stock: '정척(mm). 0이면 나누지 않음',
+  coverF: '기초의 피복(mm)', coverS: '슬래브의 피복(mm)', coverP: '말뚝의 피복(mm)', bend: '기초 철근의 끝을 구부린 길이(mm)', lean: '버림콘크리트 두께(mm)', leanOut: '버림콘크리트를 내민 폭(mm)', rubbleOut: '잡석을 내민 폭(mm)', rubble: '잡석 두께(mm)', bare: '위와 아래를 적지 않은 기초의 배근', pitch: '모든 면의 물매', trust: '도면에 적힌 물매와 화살표 쓰기', uphill: '화살표가 높은 쪽을 가리킴', 'roof.layers': '지붕의 선', stuff: '자재의 장수',
   'steel.tall': '기둥의 길이(mm)', joint: '부재의 끝', through: '기둥을 지나는 보', pair: '플랜지의 폭만큼 떨어진 두 줄을 한 부재로 봄', reach: '떼어 그린 끝을 잇는 거리(mm)', skin: '칠하거나 덮는 면', extra: '이음 \u00b7 볼트 \u00b7 거싯의 몫(%)', typed: '부호의 규격', 'steel.given': '규격마다 넣은 값', slopes: '기운 부재', floor: '이 평면의 층(지하 1층은 -1, 지붕은 99)',
   join: '이만큼 벌어진 데는 이음(mm)', rims: '해치의 테두리도 면을 나누는 선으로', 'pave.least': '이보다 작은 것은 빼지 않음(m²)', by: '면마다의 자재', kerbs: '경계석', matches: '경계석을 놓는 데',
   coats: '종류마다 넣은 값', puts: '방의 이름마다 정한 것', fixes: '줄눈과 견줄 기구', 'plan.tall': '천장 높이(mm)', 'plan.door': '문 높이(mm)', 'plan.window': '창 높이(mm)', 'plan.sill': '창대 높이(mm)', 'plan.open': '트인 데의 높이(mm)', 'plan.walls': '벽의 도면층', 'plan.given': '창호표', 'plan.deep': '한 벽으로 보는 깊이(mm)',
@@ -82,7 +89,7 @@ const showOf = (v: unknown): string => (v === null || v === undefined || v === '
 
 type Named = Obj & { id: string; name?: string };
 /** 이름표가 있는 목록들(h = 이름표의 머리글자)과, 그 이름표를 가리키는 칸들, 무엇마다 하나인지 */
-const LISTS: Partial<Record<Src, { key: string; h: string }[]>> = { pave: [{ key: 'kinds', h: 'k' }, { key: 'kerbs', h: 's' }], coat: [{ key: 'coats', h: 'c' }], ceil: [{ key: 'kinds', h: 'k' }] };
+const LISTS: Partial<Record<Src, { key: string; h: string }[]>> = { pave: [{ key: 'kinds', h: 'k' }, { key: 'kerbs', h: 's' }], coat: [{ key: 'coats', h: 'c' }], ceil: [{ key: 'kinds', h: 'k' }], roof: [{ key: 'stuff', h: 'm' }] };
 const REFS = ['kind', 'coat', 'kerb', 'a', 'b', 'side'];
 const ONCE: Partial<Record<Src, Record<string, string[]>>> = { wall: { kinds: ['t', 'layer', 'pat', 'mark'] }, pave: { by: ['key'], matches: ['a', 'b'] }, coat: { puts: ['coat', 'key'] }, ceil: { puts: ['key'], fixes: ['key'] } };
 const TABLES: Partial<Record<Src, string[]>> = { steel: ['given', 'typed', 'slopes'] };
@@ -189,8 +196,9 @@ export class BillDiff {
   /** 두 판에서 다른 설정들과, 한 판에만 있어 그것으로 센 물량들 */
   diffs: SetDiff[] = [];
   lone: { src: Src; from: Side }[] = [];
-  /** 앞 판의 자리가 다른 듯하다(mm)와 두 판의 단위 */
-  guess: { x: number; y: number; n: number; stay: number; of: number } | null = null;
+  /** 앞 판을 옮길 거리(mm)와 그 근거(겹친 수나 같은 이름들), 두 판의 단위. 믿을 만한 것이 없으면 null이고 vague에 센 것만 둔다(834차) */
+  guess: (Shift & { by?: 'axis' | 'zone'; names?: string[] }) | null = null;
+  vague: Shift | null = null;
   units: { was: string; now: string; same: boolean } = { was: '', now: '', same: true };
   delta: Delta | null = null;
   /** 견주지 않은 물량: 어느 한 판에서 센 것이 있다 */
@@ -225,13 +233,13 @@ export class BillDiff {
   get gone(): boolean {
     return !this.app.docs.includes(this.was);
   }
-  /** 지금 맞춘 데서 더 옮기면 더 많이 겹친다 */
+  /** 지금 맞춘 데서 더 옮겨야 한다 */
   get shifted(): boolean {
-    return !!this.guess && this.guess.n > this.guess.stay;
+    return !!this.guess && (this.guess.x !== 0 || this.guess.y !== 0);
   }
   /** 물어볼 것이 남았다: 답하지 않는다 */
   get asks(): { set: boolean; align: boolean } {
-    return { set: this.diffs.length > 0 && !this.side, align: (!this.align && !this.units.same) || (this.shifted && !this.align?.sure) };
+    return { set: this.diffs.length > 0 && !this.side, align: (!this.align && !this.units.same) || ((this.shifted || !!this.vague) && !this.align?.sure) };
   }
 
   // --- 설정 -------------------------------------------------------------------------------
@@ -241,6 +249,9 @@ export class BillDiff {
     const { app } = this;
     if (src === 'wall') return knownWalls(st) ? (clone(wallsOf(app, st).cfg) as unknown as Obj) : null;
     if (src === 'steel') return knownSteel(st) ? (clone(steelOf(app, st).cfg) as unknown as Obj) : null;
+    if (src === 'frame') return ((f) => (knownFrame(st) || (st === this.set.st && f.rows.length) ? (clone(f.cfg) as unknown as Obj) : null))(frameOf(app, st));
+    if (src === 'slab') return ((f) => (knownSlab(st) || (st === this.set.st && f.rows.length) ? (clone(f.cfg) as unknown as Obj) : null))(slabOf(app, st));
+    if (src === 'roof') return knownRoof(st) ? (clone(roofOf(app, st).cfg) as unknown as Obj) : null;
     if (src === 'pave') return knownPave(st) ? (clone(paveFor(app, st).cfg) as unknown as Obj) : null;
     if (src === 'coat') return knownCoat(st) ? (clone(coatFor(app, st).cfg) as unknown as Obj) : null;
     if (src === 'ceil') return knownCeils(st) ? (clone((await ceilsOf(app, st)).cfg) as unknown as Obj) : null;
@@ -251,7 +262,7 @@ export class BillDiff {
   private differ(src: Src | '', was: Obj, now: Obj, skip: ReadonlySet<string>, head = ''): SetDiff[] {
     return [...new Set([...Object.keys(was), ...Object.keys(now)])].flatMap((k): SetDiff[] => {
       const path = head + k;
-      if (skip.has(path) || LOOKS.has(path)) return [];
+      if (skip.has(path) || LOOKS.has(path) || LOOKS.has(`${src}.${path}`)) return [];
       if (path === 'plan' || path === 'elev') return this.differ(src, was[k] as Obj, now[k] as Obj, skip, `${path}.`);
       if (same(was[k], now[k])) return [];
       const name = NAMES[`${src}.${path}`] ?? NAMES[path.replace(/^elev\./, 'plan.')] ?? '그 밖의 고르기';
@@ -266,7 +277,7 @@ export class BillDiff {
     if (Array.isArray(v)) return v.map((x) => this.carry(x, to));
     if (typeof v !== 'object' || !v) return v;
     const o = v as Obj;
-    return { ...o, ...(o.p ? { p: this.carry(o.p, to) } : {}), ...(typeof o.x === 'number' && typeof o.y === 'number' ? f({ x: o.x, y: o.y }) : {}) };
+    return { ...o, ...(typeof o.x2 === 'number' && typeof o.y2 === 'number' ? ((q) => ({ x2: q.x, y2: q.y }))(f({ x: o.x2, y: o.y2 })) : {}), ...(o.p ? { p: this.carry(o.p, to) } : {}), ...(typeof o.x === 'number' && typeof o.y === 'number' ? f({ x: o.x, y: o.y }) : {}) };
   }
   /** 한 도면의 점을 다른 도면의 좌표로: 맞추기로 했으면 그만큼 */
   into(p: Vec2, from: Side, to: Side): Vec2 {
@@ -321,8 +332,10 @@ export class BillDiff {
         for (const path of SPOTS[src as Exclude<Src, 'room'>]) put(to, path, mine && from !== s ? ids(clone(at(mine, path))) : from === s ? clone(at(first, path)) : path.endsWith('mm') ? 0 : this.carry(at(first, path), s));
         const { elev, ...rest } = to;
         if (src === 'tile') fileLend(ELEV, view, elev);
-        fileLend({ wall: WALL, steel: STEEL, pave: PAVE, coat: COAT, ceil: CEIL, tile: TILE }[src as Exclude<Src, 'room'>], view, src === 'tile' ? rest : to);
+        fileLend({ wall: WALL, steel: STEEL, frame: FRAME, slab: SLAB, roof: ROOF, pave: PAVE, coat: COAT, ceil: CEIL, tile: TILE }[src as Exclude<Src, 'room'>], view, src === 'tile' ? rest : to);
       }
+      // 일람표가 다른 도면에 있으면 그 도면을 본다. 앞 판에서 고른 적이 없으면 지금 판이 보는 것을
+      for (const of of [frameOf, slabOf] as const) ((from) => from && from !== st && of(app, view).setFrom(from))(of(app, st).from ?? of(app, now).from);
       const opened = await this.roomsIn(view, s, side, lists);
       const parts = (await partsOf(app, view, 0, opened)).filter((p) => (COMPARED as readonly Source[]).includes(p.src));
       if (opened?.lost.length) parts.filter((p) => p.src === 'room').forEach((p) => (p.dark = opened.lost));
@@ -363,6 +376,7 @@ export class BillDiff {
   private place(wrote: BillCfg | null, cfg: BillCfg): void {
     const { halves, app } = this;
     if (!halves) return;
+    const inks: Partial<Record<Side, Ink>> = {};
     const into = (s: Side): ((p: Vec2) => Vec2) => ((k) => (p: Vec2): Vec2 => ((q) => ({ x: q.x * k, y: q.y * k }))(this.into(p, s, 'now')))(halves.now.k);
     for (const s of SIDES) {
       const h = halves[s];
@@ -378,11 +392,16 @@ export class BillDiff {
       if (!picker) continue;
       const ink = inkOf(h.st.doc, picker, EVERY, h.k, (e) => isEditableTable(e) || isBasisMark(e) || isPlanMark(e), true);
       const line = (a: Vec2, b: Vec2): void => ((p, q) => h.ink.put({ a: p, b: q }, p, q))(f(a), f(b));
+      inks[s] = ink;
       for (const x of ink.strokes) line(x.a, x.b);
       for (const b of ink.bends) for (let i = 1; i < b.pts.length; i++) line(b.pts[i - 1]!, b.pts[i]!);
     }
-    const size = (s: Side): Piece[] => ['wall', 'steel', 'pave', 'coat', 'ceil', 'room', 'tile'].flatMap((src) => halves[s].all.get(src) ?? []);
-    this.guess = shiftOf(size('was'), size('now'), Math.max(this.tol, 5));
+    const size = (s: Side): Piece[] => ['wall', 'steel', 'frame', 'slab', 'roof', 'pave', 'coat', 'ceil', 'room', 'tile'].flatMap((src) => halves[s].all.get(src) ?? []);
+    const shift = shiftOf(size('was'), size('now'), Math.max(this.tol, 5));
+    const trust = shift && trustOf(shift);
+    const said = this.byName(inks);
+    this.vague = !said && trust === 'ask' ? shift : null;
+    this.guess = this.vague || (!said && !shift) ? null : { n: 0, stay: 0, of: 0, next: 0, ...shift, x: 0, y: 0, ...(said ?? (trust === 'move' ? { x: shift!.x, y: shift!.y } : {})) };
     const { set: ask, align } = this.asks;
     if (ask || align) return void (this.delta = null);
 
@@ -405,6 +424,35 @@ export class BillDiff {
       dark: (t, s, shape, piece) => this.unread(t.src, s === 'was' ? 'now' : 'was', shape, piece),
       gaps: (t, s) => (!!t.least || t.qty === null) && this.only(t.src, s) > 0,
     });
+  }
+  /** 두 판에 같은 이름으로 있는 축이나 구역이 말하는, 앞 판을 더 옮길 거리(834차): 꼴로 어림한 것보다 먼저 쓴다. 평면이 여럿이라 답이 갈리면 쓰지 않는다 */
+  private byName(inks: Partial<Record<Side, Ink>>): { x: number; y: number; by: 'axis' | 'zone'; names: string[] } | null {
+    const reach = Math.max(this.tol, 5);
+    const shift = { x: 0, y: 0, ...(this.align?.on ? this.align : {}) };
+    const left = (x: number, y: number): { x: number; y: number } => ((p) => (Math.hypot(p.x, p.y) <= reach ? { x: 0, y: 0 } : { x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 }))({ x: x - shift.x, y: y - shift.y });
+    const one = <T extends { x: number; y: number }>(l: readonly T[]): T | null => (l.length && l.every((q) => Math.hypot(q.x - l[0]!.x, q.y - l[0]!.y) <= reach) ? l[0]! : null);
+    // --- 축
+    const plans = (s: Side): { p: AxisPlan; k: number }[] => ((ink, k) => (ink ? axisPlans(axesOf({ ...ink, mm: k }), k).map((p) => ({ p, k })) : []))(inks[s], this.halves![s].k);
+    const now = plans('now');
+    const once = (l: AxisPlan['x'], k: number): Map<string, number> => new Map(l.filter((q) => l.filter((o) => o.axis.name === q.axis.name).length === 1).map((q) => [q.axis.name, q.at * k]));
+    const axis = one((now.length ? plans('was') : []).flatMap((a) => now.flatMap((b) => {
+      if (Math.abs(a.p.angle - b.p.angle) > 1e-4) return [];
+      const [x, y] = [agreed(once(a.p.x, a.k), once(b.p.x, b.k), reach), agreed(once(a.p.y, a.k), once(b.p.y, b.k), reach)];
+      const [c, s] = [Math.cos(b.p.angle), Math.sin(b.p.angle)];
+      return x && y ? [{ x: x.d * c - y.d * s, y: x.d * s + y.d * c, names: [...x.names, ...y.names] }] : [];
+    })));
+    if (axis) return { ...left(axis.x, axis.y), by: 'axis', names: axis.names.sort(nameOrder) };
+    // --- 구역: 이름과 크기가 같은 것
+    const boxes = (s: Side): { name: string; x: number; y: number; w: number; h: number }[] => ((st, k) => readZones(st, s === 'now' ? this.set.cfg.zones : new BillQty(this.app, st).cfg.zones).names.flatMap((z) => {
+      const l = z.outlines.flatMap((o) => o.rings.flat());
+      if (z.nameless || !l.length) return [];
+      const [x0, y0, x1, y1] = [l.reduce((m, q) => Math.min(m, q.x), Infinity), l.reduce((m, q) => Math.min(m, q.y), Infinity), l.reduce((m, q) => Math.max(m, q.x), -Infinity), l.reduce((m, q) => Math.max(m, q.y), -Infinity)];
+      return [{ name: z.name, x: x0 * k, y: y0 * k, w: (x1 - x0) * k, h: (y1 - y0) * k }];
+    }))(this.halves![s].st, this.halves![s].k);
+    const mine = boxes('now');
+    const hits = (mine.length ? boxes('was') : []).flatMap((a) => mine.flatMap((b) => (a.name === b.name && Math.abs(a.w - b.w) <= 2 && Math.abs(a.h - b.h) <= 2 ? [{ x: b.x - a.x, y: b.y - a.y, name: a.name }] : [])));
+    const zone = one(hits);
+    return zone ? { ...left(zone.x, zone.y), by: 'zone', names: hits.map((q) => q.name).sort(nameOrder) } : null;
   }
   /** 세지 못한 데를 두 판에서 견준다 */
   private count(): void {

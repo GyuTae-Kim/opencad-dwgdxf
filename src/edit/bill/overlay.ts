@@ -316,18 +316,32 @@ export function overlay(was: readonly Piece[], now: readonly Piece[], tol: numbe
 
 // --- 원점 ----------------------------------------------------------------------------------------
 
-/** 꼴이 같은 조각을 짝지어 볼 이름: 벽과 선은 길이, 면은 넓이와 상자, 점은 견주지 않는다 */
+/** 꼴이 같은 조각을 짝지어 볼 이름: 벽과 선은 길이, 면은 넓이와 상자, 점은 견주지 않는다. 한 방의 바닥과 천장과 걸레받이처럼 겹친 것은 하나다(834차) */
 function signs(list: readonly Piece[]): { at: Vec2; a: number; b: number }[] {
+  const seen = new Grid<{ at: Vec2; a: number; b: number }>(1000);
   return list.flatMap((p) => {
     if (p.k === 'lost' || p.k === 'spot') return [];
     const pts = p.k === 'line' ? p.pts : p.loops.flat();
     if (!pts.length) return [];
     const b = boxOf(pts);
-    return [{ at: { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, a: b.x1 - b.x0, b: b.y1 - b.y0 }];
+    const s = { at: { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, a: b.x1 - b.x0, b: b.y1 - b.y0 };
+    if ([...seen.near({ x: s.at.x - 2, y: s.at.y - 2 }, { x: s.at.x + 2, y: s.at.y + 2 })].some((o) => far(o.at, s.at) <= 2 && Math.abs(o.a - s.a) <= 2 && Math.abs(o.b - s.b) <= 2)) return [];
+    seen.put(s, s.at, s.at);
+    return [s];
   }).sort((p, q) => q.a + q.b - p.a - p.b);
 }
-/** 앞 판을 얼마나 옮겨야 꼴이 같은 것이 가장 많이 겹치는지(mm)와, 그때와 지금의 겹친 수. 견준 것은 크기가 큰 것부터 n개까지다 */
-export function shiftOf(was: readonly Piece[], now: readonly Piece[], tol: number): { x: number; y: number; n: number; stay: number; of: number } | null {
+export interface Shift {
+  x: number;
+  y: number;
+  /** 그때와 지금의 겹친 수, 견준 수 */
+  n: number;
+  stay: number;
+  of: number;
+  /** 딴 데로 옮겼을 때 가장 많이 겹친 수 */
+  next: number;
+}
+/** 앞 판을 얼마나 옮겨야 꼴이 같은 것이 가장 많이 겹치는지(mm). 견준 것은 크기가 큰 것부터 80개까지다 */
+export function shiftOf(was: readonly Piece[], now: readonly Piece[], tol: number): Shift | null {
   const [A, B] = [signs(was).slice(0, 80), signs(now).slice(0, 400)];
   if (!A.length || !B.length) return null;
   const size = Math.max(tol, 5);
@@ -342,8 +356,31 @@ export function shiftOf(was: readonly Piece[], now: readonly Piece[], tol: numbe
   const count = (p: Vec2): { n: number; at: Vec2 } => ((l) => ({ n: new Set(l.map((q) => q.i)).size, at: l.length ? { x: l.map((q) => q.x).sort((a, b) => a - b)[l.length >> 1]!, y: l.map((q) => q.y).sort((a, b) => a - b)[l.length >> 1]! } : p }))([...grid.near(p, p)].filter((q) => far(q, p) <= size));
   const stay = count({ x: 0, y: 0 }).n;
   let best = { n: stay, at: { x: 0, y: 0 } };
-  for (const d of all) ((c) => c.n > best.n && (best = c))(count(d));
-  return { x: Math.round(best.at.x * 1000) / 1000, y: Math.round(best.at.y * 1000) / 1000, n: best.n, stay, of: A.length };
+  const each = all.map(count);
+  for (const c of each) if (c.n > best.n) best = c;
+  const apart = (p: Vec2): boolean => far(p, best.at) > 4 * size;
+  const next = each.reduce((m, c) => (c.n > m && apart(c.at) ? c.n : m), apart({ x: 0, y: 0 }) ? stay : 0);
+  return { x: Math.round(best.at.x * 1000) / 1000, y: Math.round(best.at.y * 1000) / 1000, n: best.n, stay, of: A.length, next };
+}
+/**
+ * 그 어림을 믿을 만한지(834차 — 정한 것). 폭이 늘어난 평면은 왼쪽 벽이 맞는 거리와 오른쪽 벽이 맞는 거리가 저마다 하나씩이라, 많이 겹친 쪽이 맞는 쪽이 아니다
+ *  - move: 옮겨야 한다. 넷 넘게, 셋에 하나 넘게 겹치고, 딴 데로 옮긴 것보다 눈에 띄게 많다
+ *  - keep: 그대로 견준다. 그대로인 것이 있고 옮길 근거가 모자란다
+ *  - ask: 모른다. 사람이 같은 데를 두 도면에서 찍는다
+ */
+export function trustOf(s: Shift): 'move' | 'keep' | 'ask' {
+  if (s.n <= s.stay) return s.stay || s.of < 4 ? 'keep' : 'ask';
+  const firm = s.n >= 4 && 3 * s.n >= s.of;
+  if (firm && s.n - s.next >= Math.max(2, s.n / 5)) return 'move';
+  return s.stay && !firm && (s.n < 4 || 2 * s.stay >= s.n) ? 'keep' : 'ask';
+}
+/** 두 판에 하나씩만 있는 같은 이름이 모두(또는 거의) 말하는 거리. 둘 넘게 같아야 한다: 축 하나는 옮겼을 수 있다 */
+export function agreed(was: ReadonlyMap<string, number>, now: ReadonlyMap<string, number>, tol: number): { d: number; names: string[] } | null {
+  const l = [...was].flatMap(([name, a]) => ((b) => (b === undefined ? [] : [{ name, d: b - a }]))(now.get(name))).sort((p, q) => p.d - q.d);
+  const mid = l[l.length >> 1];
+  if (!mid) return null;
+  const own = l.filter((x) => Math.abs(x.d - mid.d) <= tol);
+  return own.length > 1 && own.length * 3 >= l.length * 2 ? { d: mid.d, names: own.map((x) => x.name) } : null;
 }
 /** 물량의 자리를 다른 좌표로 */
 export function carried(p: Piece, f: (q: Vec2) => Vec2, k: number): Piece {

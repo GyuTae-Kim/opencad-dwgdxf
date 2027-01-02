@@ -39,7 +39,7 @@ import { inkOf } from './planink';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 import { chordsOf } from './slab';
 
-const KEY = 'opencad.roof.v1';
+export const KEY = 'opencad.roof.v1';
 const EVERY: Rect = [-1e12, -1e12, 1e12, 1e12];
 type Word = (ko: string) => string;
 const nameKey = (n: string): string => n.normalize('NFKC').toUpperCase();
