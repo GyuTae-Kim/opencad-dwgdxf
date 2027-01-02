@@ -73,6 +73,8 @@ export default defineConfig({
     ],
     setupFiles: ['tests/setup.ts'],
     testTimeout: 120_000,
+    // 준비 단계(beforeAll)의 기본 한도는 10초라, 느린 CI에서 앱을 띄우는 것만으로 떨어진다(833차)
+    hookTimeout: 120_000,
     // 767차: CI가 아니면 일꾼 하나만(tests/local-workers.ts)
     ...localWorkers,
     // CI 2차: --shard 조각을 파일 무게(tests/shard-weights.json)로 고르게 나눈다(tests/weighted-sequencer.ts)

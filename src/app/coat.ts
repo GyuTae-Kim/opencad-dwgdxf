@@ -30,7 +30,7 @@ import { gather } from './pointgather';
 import { isRoomName } from './rooms';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 
-const KEY = 'opencad.coat.v1';
+export const KEY = 'opencad.coat.v1';
 type Say = (ko: string) => string;
 const DRAIN = /드레인|육가|바닥\s?배수|배수구|DRAIN|(?:^|[^A-Z])[FR]\.?D\.?(?![A-Z])|ドレン|目皿|排水口|地漏/;
 /** 드레인이라고 적은 글: 그것만 적힌 것 */

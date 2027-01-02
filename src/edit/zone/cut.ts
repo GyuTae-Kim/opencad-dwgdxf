@@ -16,9 +16,9 @@ export interface Zone {
 }
 /** 물량 하나. v = 그 양. id는 걸친 것을 셀 때 같은 것을 한 번만 세게 */
 export type Piece =
-  | { k: 'area' | 'room'; id: string; v: number; loops: readonly (readonly Vec2[])[]; /** 방을 자를 때 넓이가 아니라 이 줄들의 길이로 나눈다(걸레받이 · 벽) */ rim?: readonly (readonly Vec2[])[] }
+  | { k: 'area' | 'room'; id: string; v: number; loops: readonly (readonly Vec2[])[]; /** 방을 자를 때 넓이가 아니라 이 줄들의 길이로 나눈다(걸레받이 · 벽) */ rim?: readonly (readonly Vec2[])[]; /** 둘레의 토막마다 든 양: 문과 창이 난 데는 적다. 두 판을 견줄 때 쓴다(833차) */ bars?: readonly { pts: readonly Vec2[]; v: number }[] }
   /** 벽: 두께가 있는 조각들과, 거기서 뺀 문과 창 */
-  | { k: 'wall'; id: string; v: number; loops: readonly (readonly Vec2[])[]; less: readonly { v: number; loop: readonly Vec2[] }[]; mid: Vec2 }
+  | { k: 'wall'; id: string; v: number; loops: readonly (readonly Vec2[])[]; less: readonly { v: number; loop: readonly Vec2[] }[]; mid: Vec2; /** 벽의 두께(도면 단위): 두 판을 견줄 때 벽이 어느 쪽으로 뻗는지 안다(833차) */ t?: number }
   | { k: 'line'; id: string; v: number; pts: readonly Vec2[] }
   | { k: 'spot'; id: string; v: number; at: Vec2 }
   /** 자리를 모르는 것 */
@@ -78,6 +78,10 @@ export class Splitter {
   }
   /** 그 자리가 구역마다 얼마나 드는지(도면 단위²). 겹친 데는 저마다 다 센다 */
   raws = (loops: readonly (readonly Vec2[])[]): number[] => this.cells(loops).raw;
+  /** 그 자리를 덮은 구역들이 같은 조각마다: 넓이, 덮은 것들의 차례, 그 사다리꼴(온 자리가 한 조각이면 null). 두 판을 견줄 때 쓴다(833차) */
+  cover(loops: readonly (readonly Vec2[])[], see: (v: number, own: readonly number[], quad: Vec2[] | null) => void): void {
+    this.cells(loops, see);
+  }
   private share(p: Exclude<Piece, { k: 'lost' }>): number[] {
     const { rule } = this;
     const all = (w: readonly number[], v: number): number[] => ((t) => (t > 0 ? w.map((x) => (v * x) / t) : this.only(this.n, v)))(w.reduce((a, b) => a + b, 0));
@@ -153,7 +157,7 @@ export class Splitter {
     return twins && this.rule.over === 'apart' ? this.n + 1 : best;
   }
   /** 자리(고리들)의 넓이를 구역마다: by = 규칙대로 나눈 것(밖과 겹친 데까지), raw = 겹친 데를 저마다 다 센 것 */
-  private cells(loops: readonly (readonly Vec2[])[]): { by: number[]; raw: number[]; out: number; area: number } {
+  private cells(loops: readonly (readonly Vec2[])[], see?: (v: number, own: readonly number[], quad: Vec2[] | null) => void): { by: number[]; raw: number[]; out: number; area: number } {
     const { n, zones, boxes } = this;
     const by = Array.from({ length: n + 2 }, () => 0);
     const raw = Array.from({ length: n }, () => 0);
@@ -180,6 +184,7 @@ export class Splitter {
     if (!edges.length) {
       const area = Math.abs(loops.reduce((m, l) => m + Math.abs(ringArea(l, o)) * (loops.length > 1 && inside(l, loops) ? -1 : 1), 0));
       give(area, held);
+      see?.(area, held, null);
       return { by, raw, out: held.length ? 0 : area, area };
     }
     for (const l of loops) l.forEach((a, i) => edge(a, l[(i + 1) % l.length]!, -1));
@@ -224,7 +229,7 @@ export class Splitter {
       const m = (x0 + x1) / 2;
       while (next < live.length && left(live[next]!) < m) now.push(live[next++]!);
       now = now.filter((e) => right(e) > m);
-      const rows = now.map((e) => ({ y: yAt(e, m), z: e.z })).sort((a, b) => a.y - b.y);
+      const rows = now.map((e) => ({ y: yAt(e, m), z: e.z, e })).sort((a, b) => a.y - b.y);
       let on = false;
       const ins = new Set(held);
       for (const { z, at } of flips) if (at.reduce((n, [x, k]) => (x < m ? n + k : n), 0) % 2) ins.add(z);
@@ -232,7 +237,11 @@ export class Splitter {
         if (r.z < 0) on = !on;
         else if (!ins.delete(r.z)) ins.add(r.z);
         const above = rows[j + 1];
-        if (on && above && above.y > r.y) give((x1 - x0) * (above.y - r.y), [...ins]);
+        if (on && above && above.y > r.y) {
+          const v = (x1 - x0) * (above.y - r.y);
+          give(v, [...ins]);
+          see?.(v, [...ins], [[r.e, x0], [r.e, x1], [above.e, x1], [above.e, x0]].map(([e, x]) => ({ x: (x as number) + o.x, y: yAt(e as Edge, x as number) + o.y })));
+        }
       });
     }
     const out = by[n]!;

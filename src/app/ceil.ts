@@ -40,7 +40,7 @@ import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } fro
 import { symbolsKept, symbolsOf } from './symbolcount';
 import { kindText, labelsOf, mmText, shapeText, sizeOf } from './tile';
 
-const KEY = 'opencad.ceil.v1';
+export const KEY = 'opencad.ceil.v1';
 const EVERY: Rect = [-1e12, -1e12, 1e12, 1e12];
 type Word = (ko: string) => string;
 /** 천장에 다는 것일 이름 */

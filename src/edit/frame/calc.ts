@@ -213,6 +213,8 @@ export interface FrameRow {
   entry: Entry;
   beams: number[];
   columns: number[];
+  /** 보나 기둥 하나마다의 몫: 콘크리트와 거푸집, 안목 길이(구역마다 나눌 때 — 833차) */
+  own: { concrete: number; form: number; run: number }[];
 }
 const round = (v: number, k: number): number => Math.round(v * k + 1e-6) / k;
 
@@ -223,7 +225,7 @@ export function rowsOf(plan: PlanRead, entryOf: (name: string) => Entry | null, 
     const entry = entryOf(name);
     if (!entry?.size) return null;
     let r = rows.get(name);
-    if (!r) rows.set(name, (r = { key: name, name, kind, size: entry.size, n: 0, run: 0, axis: 0, concrete: 0, form: 0, kg: 0, steel: [], bars: [], entry, beams: [], columns: [] }));
+    if (!r) rows.set(name, (r = { key: name, name, kind, size: entry.size, n: 0, run: 0, axis: 0, concrete: 0, form: 0, kg: 0, steel: [], bars: [], entry, beams: [], columns: [], own: [] }));
     return r;
   };
   const add = (r: FrameRow, bars: BarRun[] | null): void => {
@@ -239,6 +241,7 @@ export function rowsOf(plan: PlanRead, entryOf: (name: string) => Entry | null, 
     if (!r) return;
     const v = beamForm(b, plan.beams, o, how(b.sign), tops?.beams[i]);
     r.beams.push(i);
+    r.own.push({ concrete: v.concrete, form: v.form, run: b.clear });
     r.n += o.times;
     r.run += (b.clear * o.times) / 1000;
     r.axis += (b.axis * o.times) / 1000;
@@ -251,6 +254,7 @@ export function rowsOf(plan: PlanRead, entryOf: (name: string) => Entry | null, 
     if (!r) return;
     const v = columnForm(c, plan.beams, o, tops?.columns[i]);
     r.columns.push(i);
+    r.own.push({ concrete: v.concrete, form: v.form, run: o.tall });
     r.n += o.times;
     r.run += (o.tall * o.times) / 1000;
     r.axis += (o.tall * o.times) / 1000;

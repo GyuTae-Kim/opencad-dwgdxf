@@ -33,7 +33,7 @@ import { openingsFor } from './openread';
 import { type LayerPick, guessWalls, layersOf } from './plandim';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 
-const KEY = 'opencad.wallqty.v1';
+export const KEY = 'opencad.wallqty.v1';
 const EVERY: Rect = [-1e12, -1e12, 1e12, 1e12];
 /** 표와 판의 줄 하나: 이름이 같은 종류들을 더한 것 */
 export interface WallRow {

@@ -1697,12 +1697,18 @@ AutoCAD 2D 제도 기능과 하나씩 맞대어 본 결과(틀린 도면·자료
   씀(③과 한 셈 `fromClip`) — COPYCLIP 뒤 ANNORESET·-OBJECTSCALE이 사본에 따라오지 않음; 블록 참조·치수 등은 687차 다음 후보)**
   665차 ⓑ(비운 뒤 늦은 앞 파일의 방문 통계)는 통계 쪽이라 뺌. 671차 「밑줄 LINE ↔ 테두리 버림」은 리드 판단 그대로(672차 줄).
   (701차 덧말: ①~⑮ 모두 풀림·결정 덧말 — ⑥은 701차 「풀림 — 같음」, 이 모음 머리는 닫힌 셈)
+- [x] 두 판의 물량 견주기(BILLQTY), 보 · 기둥 · 기초 · 슬래브 · 지붕의 물량도 구역마다, 앞 차수의 자가 찾은 넷(833차 — 리드가 정함):
+  견주기는 `BILLQTY`의 칸이고 새 명령은 없음(`BILLQTY DT` · `BILLQTY DG`는 판의 단추가 부름: 표와 그림 넣기). 자리로 겹치는 셈은 `src/edit/bill/overlay.ts`(`overlay`: 벽은 두 면이 모두 맞는 구간, 선은 나란히 겹친 구간, 면은 둘레를 맞춘 뒤 겹친 넓이, 점은 가까운 것끼리 하나씩. `shiftOf`: 원점이 얼마나 다른지), 품목의 줄과 금액은 `src/edit/bill/delta.ts`(`deltaOf`: 앞 + 늘 − 준 = 지금을 정수로, 물량의 차이는 앞의 단가로), 두 도면을 한 설정으로 세는 것은 `src/app/billdiff.ts`(도면인 척하는 것에 설정을 빌려 주어 `bill.ts`의 `partsOf`를 그대로 부름: 도면과 이 브라우저의 기록은 그대로), 판은 `src/app/billdiff-ui.ts`. 읽지 못한 데는 제 판에 있던 선이 다른 판에도 60 ~ 70 % 넘게 그대로인데 그 기능이 읽은 것이 없는 곳(`unread`).
+  물량마다의 자리는 832차의 `Take.on`이고, 둘레를 따라 드는 것에는 토막마다의 양(`bars`)을 더함: 문과 창이 난 데를 고르게 나누면 칸막이 하나에 늘고 준 것이 몇 m²씩 부풀었음. 보와 기둥과 슬래브 하나마다의 콘크리트와 거푸집은 `frame/calc.ts`의 `own`과 `slab.ts`의 `Item`.
+  고친 셈: 중심이 몇 mm 비킨 두 호의 만나는 데(`hatch/graph.ts`의 `circleCircle`), 두께보다 짧은 벽 토막의 마구리(`plandim/walls.ts`의 `End.at`), 한 줄에만 놓인 등의 사이(`light/lay.ts`), 긴 선이 촉의 곁을 지나는 화살표(`roof/arrow.ts`의 `touches`).
+  답은 지은 표에서 냄(`r833/diff`: 두 판의 모든 선에서 끊은 바둑판의 칸과 변마다 어느 품목인지 견줌, `r833/ov` · `r833/hand`: 손셈). 되풀이는 `tests/billdiff833.test.ts` · `tests/app/billdiff833.test.ts` · `tests/handed833.test.ts`가 막음.
+  남은 것(다음 후보): 보 · 기둥 · 기초 · 슬래브 · 지붕 · 전기 기구 · 배관 · 철근 · 지반을 견주기(자리는 이미 있음: 설정의 이름과 읽지 못한 데를 가리는 법이 남음), 여러 도면을 모은 내역서끼리 견주기, 돌린 도면을 맞추기, 구역마다 따로 시킬 때의 장수, 처마 높이가 변마다 다른 지붕의 마루와 추녀.
 - [x] 물량을 구역마다 나누기(BILLQTY), 철골을 정척에서 자르는 가락 수(STEELQTY), 앞 차수의 자가 찾은 일곱(832차 — 리드가 정함):
   구역은 `BILLQTY`의 칸이고 새 명령은 없음(`BILLQTY PICK` · `BILLQTY ZONE`은 판의 단추가 부름). 나누는 셈은 `src/edit/zone/cut.ts`(`Splitter`: 물량의 둘레와 구역의 둘레가 만나는 x마다 세로로 끊어 사다리꼴마다 어느 구역인지 정함, `apportion`: 정수를 몫대로 나눠 더하면 꼭 온 값), 나눈 내역서는 `src/edit/bill/zones.ts`(`zoneBill`), 둘레와 이름을 도면에서 읽는 것은 `src/app/zones.ts`. 물량마다 놓인 자리는 `bill.ts`의 `Take.on`이 줌: 없는 물량은 「구역으로 나누지 않음」. 엑셀의 시트 여럿은 `util/xlsx.ts`의 `writeBook`.
   정척은 `src/edit/steel/stock.ts`(`stockOf`: 꼭 맞는 데에 넣은 어림 → 한 가락 적게 드는지 뒤짐). 적어도 드는 수는 타일 나누기의 `lineLeast`를 부름. 철근의 정척 셈(`rebar/calc.ts`의 `packOf`)은 톱날의 폭을 세지 않고 더 적게 드는지 뒤지지 않아 따로 둠.
   고친 셈: 귀에 남은 짧은 벽의 두 쪽이 모두 트인 방(`plandim/walls.ts`의 `onSide` · `again`), 겹쳐 그은 줄을 창의 두 줄로 보던 것(`drawnIn`), 벽의 면이 기둥의 옆면과 한 줄일 때의 트인 데(`wallqty/read.ts`의 `reach`), 가지가 겹친 나무 기호(`symbol/find.ts`의 `extras`), 거꾸로 찍은 주차 방향(`parking/fill.ts`), 그림이 바뀌었는지(`figblock.ts`의 `sameInk`), 근거 그림의 번호 자리(`basis/figure.ts`). 내역서의 판을 도면에 맞추는 일이 818차부터 불리지 않던 것(`view.ts`의 `drawn`).
   답은 지은 표에서 냄(`r832/zone`: 볼록한 조각을 구역의 볼록한 조각으로 자른 넓이, `r832/hand`: 배관 · 기구 · 경계석 · 타일 · 천장의 손셈, `r832/stock`: 토막을 묶는 모든 법을 대어 본 가장 적은 수), 쓰고 다시 읽기는 `r832/files`. 되풀이는 `tests/zones832.test.ts` · `tests/app/zones832.test.ts` · `tests/handed832.test.ts` · `tests/steel831.test.ts` · `tests/app/steel831.test.ts`가 막음.
-  남은 것(다음 후보): 보 · 기둥 · 기초 · 슬래브 · 철근 · 지붕 · 지반의 물량을 구역으로 나누기, 구역마다 따로 시킬 때의 장수(자른 조각을 구역 안에서만 다시 씀), 공사 단계마다 나누기, 포장과 벽의 읽기에서 구역의 둘레를 저절로 빼기, 처마 높이가 변마다 다른 지붕의 마루와 추녀, 반 넘게 겹친 나무 기호.
+  남은 것(다음 후보. 보 · 기둥 · 기초 · 슬래브 · 지붕은 833차): 배근도의 철근과 지반의 물량을 구역으로 나누기, 구역마다 따로 시킬 때의 장수(자른 조각을 구역 안에서만 다시 씀), 공사 단계마다 나누기, 포장과 벽의 읽기에서 구역의 둘레를 저절로 빼기, 처마 높이가 변마다 다른 지붕의 마루와 추녀, 반 넘게 겹친 나무 기호.
 - [x] 철골 물량(STEELQTY), 천장의 틀 · 행거 볼트 · 몰딩의 가락 수, 앞 차수의 자가 찾은 일곱(831차 — 리드가 정함):
   새 명령 `STEELQTY`. 셈은 `src/edit/steel/`: 규격의 이름과 단면적 · 무게 · 둘레 `section.ts`, 글과 일람표 `words.ts`, 선을 부재로 `plan.ts`(`strips` → `uncapped` · `folded`: 두 줄을 하나로 → `broken`: 기둥과 맞댄 데에서 끊기 → 받치는 데까지), 기둥의 단면 `shapes.ts`, 넣은 값과 표지 `mark.ts`. 차례는 `src/app/steel.ts`, 판과 그림은 `steel-ui.ts`, 내역서는 `bill.ts`의 `steel`(공종 「철골공사」). 층과 일람표의 층은 보 · 기둥 물량의 것을 함께 씀.
   천장의 틀은 `src/edit/ceil/bars.ts`(`framingOf`: 줄과 볼트의 자리, `sticksOf`: 가락 수, `moldRuns`: 몰딩의 토막). 값은 천장재에 함께 적음.

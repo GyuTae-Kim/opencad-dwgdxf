@@ -12,7 +12,10 @@ import { toCsv } from '../edit/extract';
 import { fixed } from '../edit/points/frame';
 import { readXlsx, writeBook, writeXlsx } from '../edit/util/xlsx';
 import type { App, CommandContext } from './app';
+import { unread } from './batchrun';
+import type { DocState } from './docstate';
 import { type BillQty, COMMANDS, COSTS, LACKS, ROUGH, SOURCES, type Source, billFor, oldOf, rowsOf, unitText } from './bill';
+import { diffCommand, openDiff } from './billdiff-ui';
 import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
@@ -31,7 +34,7 @@ const STYLE = `
 const own = (text: string, cls = ''): HTMLElement => h('span', { translate: 'no', ...(cls ? { class: cls } : {}) }, text);
 const panels = new WeakMap<App, BillPanel>();
 
-/** BILLQTY: arg는 판의 단추가 준다 — T 표 넣기, S 넣은 표 맞추기, PICK 구역의 둘레 고르기, ZONE 구역의 둘레를 점으로 찍기 */
+/** BILLQTY: arg는 판의 단추가 준다 — T 표 넣기, S 넣은 표 맞추기, PICK 구역의 둘레 고르기, ZONE 구역의 둘레를 점으로 찍기, DT와 DG 두 판을 견준 표와 그림 넣기 */
 export async function billQty(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const st = app.active;
   if (!st) return;
@@ -44,6 +47,7 @@ export async function billQty(app: App, ctx: CommandContext, arg?: string): Prom
   if (app.active !== st || ctx.signal?.aborted) return;
   const set = billFor(app, st);
   if (!what) return panel.show(set);
+  if (what === 'DT' || what === 'DG') return diffCommand(app, ctx, set, what === 'DT' ? 'table' : 'figure');
   // 도면에서 자리를 찍는 동안에는 작은 화면에서 판을 접는다
   panel.asking(true);
   try {
@@ -312,7 +316,7 @@ class BillPanel {
       ...(zoned?.lost.length ? [p(`${uiText('놓인 자리를 몰라 구역으로 나누지 못한 물량')}: ${zoned.lost.map((s) => uiText(SOURCES[s as Source])).join(', ')}`, 'bad')] : []),
       ...(bare.length && docs.length > 1 ? [p(`${uiText('구역을 정하지 않아 나누지 않은 도면. 그 도면의 내역서에서 구역을 정하십시오')}: ${bare.map((d) => d.saveName).join(', ')}`, 'bad')] : []),
       ...(c.room + c.wall + c.line + c.area + c.spot ? [p(`${uiText('구역의 선에 걸친 것')}: ${([['room', '방'], ['wall', '벽'], ['line', '부재와 선'], ['area', '포장과 면'], ['spot', '하나씩 센 것']] as const).flatMap(([k, name]) => (c[k] ? [`${uiText(name)} ${c[k]}`] : [])).join(', ')}`, 'dim')] : []),
-      ...(zoned?.items.some((z) => z.rough) ? [p(uiText('장수와 가락 수는 온 합에서 셈한 것을 구역마다의 몫으로 나눈 어림입니다. 구역마다 따로 시키면 더 들 수 있습니다.'), 'dim')] : []),
+      ...(zoned?.items.some((z) => z.rough) ? [p(uiText('장수와 가락 수와 철근의 무게는 온 합에서 셈한 것을 구역마다의 몫으로 나눈 어림입니다. 구역마다 따로 시키면 더 들 수 있습니다.'), 'dim')] : []),
     ];
   }
   /** 구역마다의 금액: 줄을 누르면 그 구역의 것만 보인다 */
@@ -406,6 +410,8 @@ class BillPanel {
     };
     const file = h('input', { type: 'file', accept: '.csv,.xlsx', hidden: true, 'aria-label': '앞에 저장한 내역서' }) as HTMLInputElement;
     file.addEventListener('change', () => void this.compare(set, file.files?.[0]));
+    const drawing = h('input', { type: 'file', accept: '.dwg,.dxf', hidden: true, 'aria-label': '앞 판의 도면 파일' }) as HTMLInputElement;
+    drawing.addEventListener('change', () => void this.openOld(set, drawing.files?.[0]));
     this.forms.replaceChildren(
       box(0, true, '넣을 물량',
         ...(Object.keys(SOURCES) as Source[]).map((src) => {
@@ -434,6 +440,10 @@ class BillPanel {
         this.field('끝맺는 법', this.select(Object.entries(TAILS), cfg.tail, (v) => this.to({ tail: v as BillCfg['tail'] }))),
         this.field('수량의 소수 자리', this.select(['0', '1', '2', '3'].map((s) => [s, s, true] as const), String(cfg.places), (v) => this.to({ places: Number(v) })))),
       box(3, false, '공종의 이름과 차례', ...shown.map((t, i) => ((name) => h('div', { class: 'rq-line bill-trade' }, ((e) => (e.setAttribute('aria-label', uiFill('공종 {0}의 이름', String(i + 1))), e))(this.text(name, (v) => this.to({ trades: order.map((x) => (x.id === t.id ? { ...x, name: v } : x)) }))), h('button', { type: 'button', class: 'btn', translate: 'no', disabled: i === 0, 'aria-label': uiFill('{0} 앞으로', name), onclick: () => swap(i, -1) }, '\u2191'), h('button', { type: 'button', class: 'btn', translate: 'no', disabled: i === shown.length - 1, 'aria-label': uiFill('{0} 뒤로', name), onclick: () => swap(i, 1) }, '\u2193')))(this.tradeName(set, t.id)))),
+      box(6, false, '앞 판의 도면과 견주기',
+        h('p', { class: 'dim' }, '앞 판의 도면을 고르면 두 도면을 한 설정으로 다시 세어, 늘어난 것과 줄어든 것과 금액을 놓인 자리마다 보입니다.'),
+        ...(others.length ? [this.field('앞 판의 도면', this.select([['', '고르십시오'], ...others.map((d, i): [string, string, boolean] => [String(i + 1), d.saveName, true])], '', (v) => void (v && others[Number(v) - 1] && openDiff(app, set, others[Number(v) - 1]!))))] : []),
+        h('div', { class: 'rq-row' }, this.button('앞 판의 파일 열기', () => drawing.click())), drawing),
       box(4, false, '앞의 내역서와 견주기', h('p', { class: 'dim' }, '여기서 저장한 CSV나 엑셀 파일을 고르면 는 것 · 준 것 · 새것 · 없어진 것을 보입니다.'), h('div', { class: 'rq-row' }, this.button('파일 고르기', () => file.click()), ...(set.was ? [this.button('견주기 그만', () => ((set.was = null), this.render()))] : [])), file),
     );
   }
@@ -546,6 +556,20 @@ class BillPanel {
     this.to({ prices: list });
     this.tell(uiFill('단가 {0}줄을 읽었습니다.', String(list.length)) + (bad.length ? ` ${uiText('읽지 못한 줄')} ${bad.length}: ${bad.join(' / ')}${why ? `.${why}` : ''}` : '') + (unused.length ? ` ${uiText('쓰지 않은 칸')}: ${unused.join(', ')}` : ''), bad.length > 0);
   }
+  /** 앞 판의 파일을 이 앱에 열고, 지금 도면으로 돌아와 견준다 */
+  private async openOld(set: BillQty, file: File | undefined): Promise<void> {
+    if (!file) return;
+    const { app } = this;
+    let st: DocState | null = null;
+    try {
+      st = await app.openFile(file.name, await file.arrayBuffer());
+    } catch (e) {
+      app.reportOpenError(file.name, unread(e, file.size).info);
+    }
+    if (!app.docs.includes(set.st)) return;
+    if (app.active !== set.st) app.activate(set.st);
+    if (st && st !== set.st) await openDiff(app, set, st);
+  }
   private async compare(set: BillQty, file: File | undefined): Promise<void> {
     if (!file) return;
     const rows = /\.xlsx$/i.test(file.name) ? await readXlsx(file) : rowsOf(await file.text());
@@ -603,8 +627,8 @@ const HOW = [
   '보와 슬래브가 겹친 콘크리트는 두 물량이 이미 한쪽으로 나눴습니다. 어느 쪽이 갖는지는 보 · 기둥 물량에서 고릅니다.',
   '같은 층의 수는 보 · 기둥 물량, 슬래브, 벽 물량, 철근 일람표에서 곱합니다. 방의 마감과 배관 · 배선은 그린 한 층의 것입니다.',
   '단가와 할증은 넣은 것만 씁니다. 규격까지 같은 단가가 없으면 규격을 비운 단가를 쓰고, kg의 물량에 t의 단가를 넣으면 t로 바꿔 곱합니다. 단가표는 이 브라우저에 남습니다.',
-  '구역마다 나누면 벽 \u00b7 방의 마감 \u00b7 타일 \u00b7 천장 \u00b7 바르는 것 \u00b7 철골 \u00b7 포장 \u00b7 전기 기구 \u00b7 배관의 물량을 놓인 자리로 나눕니다. 벽과 부재와 면은 구역의 선에서 자르고, 방은 가장 많이 든 구역에 넣고, 하나씩 세는 것은 한 구역에만 넣습니다. 고를 수 있습니다.',
-  '보 \u00b7 기둥 \u00b7 기초 \u00b7 슬래브 \u00b7 철근 일람표 \u00b7 지붕 \u00b7 지반의 물량은 구역으로 나누지 않고 따로 둡니다.',
+  '구역마다 나누면 벽 \u00b7 보 \u00b7 기둥 \u00b7 기초 \u00b7 슬래브 \u00b7 지붕 \u00b7 방의 마감 \u00b7 타일 \u00b7 천장 \u00b7 바르는 것 \u00b7 철골 \u00b7 포장 \u00b7 전기 기구 \u00b7 배관의 물량을 놓인 자리로 나눕니다. 벽과 부재와 면은 구역의 선에서 자르고, 방은 가장 많이 든 구역에 넣고, 하나씩 세는 것은 한 구역에만 넣습니다. 고를 수 있습니다.',
+  '배근도에서 센 철근과 지반의 물량은 구역으로 나누지 않고 따로 둡니다. 보와 기초와 슬래브의 철근은 길이와 넓이의 몫으로 나눈 어림입니다.',
   '나눈 물량과 수량과 금액은 더하면 나누기 전과 꼭 같습니다. 끝맺으며 남은 끝수는 몫이 큰 구역부터 하나씩 더합니다.',
   '버림콘크리트와 잡석은 구조체의 콘크리트와 다른 품목입니다. 간접비 · 이윤 · 부가가치세는 셈하지 않습니다.',
 ];

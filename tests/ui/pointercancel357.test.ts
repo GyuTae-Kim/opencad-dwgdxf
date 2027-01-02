@@ -174,6 +174,7 @@ describe('다) 소스 셈 — 누름 사건 자리', () => {
       'src/app/ceil-ui.ts': 1,
       'src/app/coat-ui.ts': 1,
       'src/app/bill-ui.ts': 1,
+      'src/app/billdiff-ui.ts': 1,
       'src/app/elev-ui.ts': 1,
       // 820차: 타일 나누기 판 — 위와 같다
       'src/app/tile-ui.ts': 1,

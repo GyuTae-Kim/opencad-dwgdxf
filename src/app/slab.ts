@@ -64,6 +64,9 @@ export interface Item {
   rings: Vec2[][];
   h: string;
   area: number;
+  /** 이것 하나의 콘크리트와 거푸집(구역마다 나눌 때 — 833차). 없으면 넓이의 몫이다 */
+  concrete?: number;
+  form?: number;
 }
 export interface BaseRow {
   key: string;
@@ -342,7 +345,7 @@ export class SlabQty {
       r.concrete += v.concrete * by;
       r.form += v.form * by;
       r.dark += ((v.dark ?? 0) * by) / 1000;
-      r.items.push(item);
+      r.items.push({ ...item, concrete: v.concrete * by, form: v.form * by });
       if (!v.runs) [r.kg, r.why] = [null, v.why];
       for (const x of v.runs ?? []) ((had) => (had ? void (had.n += x.n * by) : void r.runs.push({ ...x, n: x.n * by })))(r.runs.find((y) => y.dir === x.dir && y.layer === x.layer && y.part === x.part && y.grade === x.grade && y.d === x.d && Math.abs(y.long - x.long) < 0.5));
     };

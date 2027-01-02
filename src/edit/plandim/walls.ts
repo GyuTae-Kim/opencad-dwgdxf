@@ -177,6 +177,8 @@ interface End {
   len: number;
   /** 두 면(lo, hi)마다의 길이 */
   long: [number, number];
+  /** 두 면이 저마다 끝난 자리. 두께보다 짧고(두 문 사이의 벽을 옆에서 본 것) 4.5 mm 넘게 어긋난 것에만 쓴다. 덜 어긋난 것은 가운데로 모아야 벽의 끝과 한 점이 된다: 길이 100 mm의 옆면은 0.5 mm만 비껴도 줄의 방향이 0.5° 기울어, 550 mm 떨어진 두 끝을 한 자리로 보면 마구리가 벽의 면을 5 mm 가로질렀다(833차) */
+  at: [number, number];
 }
 
 /** 방향이 같은 벽들. e = 줄의 방향 */
@@ -227,13 +229,14 @@ class Course {
         let [lo, hi] = [own[0]!.r.v, own.at(-1)!.r.v];
         if (hi - lo < THIN || met(own[0]!.u, lo, hi) === 'wall') continue;
         let long = [own[0]!, own.at(-1)!].map(({ r }) => r.u1 - r.u0) as [number, number];
+        let at: End['at'] = [own[0]!.u, own.at(-1)!.u];
         // 구석에 붙은 개구부의 옆면과 옆벽의 개구부의 옆면이 한자리에서 끝나면 두 벽을 합친 두께처럼 보인다(830차): 긴 면에서 시작해 중간에 끝난 마구리가 있으면 거기까지가 이 벽이다
         if (Math.min(...long) <= THICK && Math.max(...long) > THICK) {
           const low = long[0] > long[1];
           const v = capped(own[0]!.u, lo, hi, low);
-          if (v !== null) [lo, hi, long] = [low ? lo : v, low ? v : hi, [Math.max(...long), Math.max(...long)]];
+          if (v !== null) [lo, hi, long, at] = [low ? lo : v, low ? v : hi, [Math.max(...long), Math.max(...long)], low ? [at[0], at[0]] : [at[1], at[1]]];
         }
-        this.ends.push({ u: own.reduce((s, t) => s + t.u, 0) / own.length, dir: own[0]!.dir, lo, hi, len: Math.min(...long), long });
+        this.ends.push({ u: own.reduce((s, t) => s + t.u, 0) / own.length, dir: own[0]!.dir, lo, hi, len: Math.min(...long), long, at });
       }
     }
   }
@@ -848,7 +851,7 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
   const inner = gaps.some((g) => g.wide) ? build(false) : full;
   const cells = inner === full ? graph : buildGraph(inner.curves, opt);
   const { rims, posts } = bodiesOf(raw, full.of, rimsOf(graph, full.of));
-  return { frame, walls, tree, gaps, rims, posts, rooms: roomsOf(cells, inner.of), doubts, curved, ends: courses.flatMap((c) => c.ends.map((e): [Vec2, Vec2] => [c.out(e.u, e.lo), c.out(e.u, e.hi)])), bent: rounds, lids, hinges: swings.map((w) => w.c) };
+  return { frame, walls, tree, gaps, rims, posts, rooms: roomsOf(cells, inner.of), doubts, curved, ends: courses.flatMap((c) => c.ends.map((e): [Vec2, Vec2] => ((at): [Vec2, Vec2] => [c.out(at[0], e.lo), c.out(at[1], e.hi)])(e.len < e.hi - e.lo && Math.abs(e.at[0] - e.at[1]) > 4.5 ? e.at : [e.u, e.u]))), bent: rounds, lids, hinges: swings.map((w) => w.c) };
 }
 
 /** 구간들이 u0 ~ u1에서 덮은 길이 */

@@ -32,7 +32,7 @@ import { inkOf } from './planink';
 import { isRoomName } from './rooms';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 
-const KEY = 'opencad.pave.v1';
+export const KEY = 'opencad.pave.v1';
 const EVERY: Rect = [-1e12, -1e12, 1e12, 1e12];
 type Say = (ko: string) => string;
 const nameKey = (n: string): string => n.normalize('NFKC').toUpperCase();

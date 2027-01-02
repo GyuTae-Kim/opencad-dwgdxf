@@ -3,6 +3,7 @@
  *  - 줄과 칸을 고르게 나눈 자리에서, 기구가 방 안에 온전히 들고 기둥과 피할 것에 걸리지 않는 데만 쓴다. 가운데는 방 안인데 걸린 자리는 그 줄이나 칸을 따라 가장 가까운 빈 데로 옮긴다(옆 기구와 겹치지 않게 사이의 절반까지)
  *  - 드는 개수보다 적지 않은 것 가운데 가장 적은 수, 같으면 두 쪽의 사이가 가장 비슷한 것. 두 쪽의 사이는 두 배 넘게 다르지 않게 하고(한 줄이면 줄이 놓인 폭이 사이의 두 배까지), 그런 것이 없으면 그 한계를 두지 않는다
  *  - 벽에서 첫 줄까지는 넣은 거리이거나, 비우면 사이의 절반
+ *  - 바깥 줄이 모두 벽에 걸려 등이 한 줄에만 놓였으면 한 줄로 본다(833차): 비운 줄까지의 사이로 고르다고 하지 않는다
  */
 import type { Vec2 } from '../../core/model';
 import { meets } from '../runs/plane';
@@ -91,26 +92,28 @@ export function arrange(s: Shape, turn: number, o: LayOpt): Laid | null {
     return { at: Array.from({ length: n }, (_, i) => from + wall + gap * i), gap };
   };
   /** enough보다 적게 놓이거나 limit보다 많이 놓이면 그만둔다 */
-  const place = (cols: number, rows: number, enough: number, limit = Infinity): { pts: Vec2[]; moved: number; lost: number } | null => {
+  const place = (cols: number, rows: number, enough: number, limit = Infinity): { pts: Vec2[]; moved: number; lost: number; used: [number, number] } | null => {
     const [us, vs] = [along(x0, W, cols), along(y0, D, rows)];
     const [mu, mv] = [Math.max(0, (us.gap - o.w) / 2), Math.max(0, (vs.gap - o.d) / 2)];
     const out = { pts: [] as Vec2[], moved: 0, lost: 0 };
+    const [inU, inV] = [new Set<number>(), new Set<number>()];
     let left = cols * rows;
     for (const v of vs.at)
       for (const u of us.at) {
         if (out.pts.length + left-- < enough || out.pts.length > limit) return null;
         if (fits(u, v)) {
           out.pts.push({ x: u, y: v });
+          (inU.add(u), inV.add(v));
           continue;
         }
         // 벽의 선에 꼭 놓인 자리는 방 안이다: 옮겨 본다
         if (![[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([x, y]) => inRing(ring, { x: u + x!, y: v + y! }))) continue;
         let found: Vec2 | null = null;
         for (let k = STEP; !found && k <= Math.max(mu, mv); k += STEP) for (const [dx, dy] of [[k, 0], [-k, 0], [0, k], [0, -k]] as const) if (!found && Math.abs(dx) <= mu && Math.abs(dy) <= mv && fits(u + dx, v + dy)) found = { x: u + dx, y: v + dy };
-        if (found) (out.pts.push(found), out.moved++);
+        if (found) (out.pts.push(found), out.moved++, inU.add(u), inV.add(v));
         else out.lost++;
       }
-    return out;
+    return { ...out, used: [inU.size, inV.size] };
   };
   const fill = Math.max(0.05, areaOf(s.ring) / (W * D));
   /** 놓을 수 있는 데의 몫: 기둥과 보가 많은 방에서는 줄과 칸을 더 잘게 나눠 본다 */
@@ -142,8 +145,11 @@ export function arrange(s: Shape, turn: number, o: LayOpt): Laid | null {
         if (!loose && ((su > 2 * sv && rows > 1) || (sv > 2 * su && cols > 1))) continue;
         const got = place(cols, rows, o.n, best?.got.pts.length);
         if (!got || got.pts.length < o.n) continue;
-        const off = Math.abs(Math.log(su / sv));
-        if (!best || got.pts.length < best.got.pts.length || (got.pts.length === best.got.pts.length && (off < best.off - 1e-9 || (off < best.off + 1e-9 && got.moved < best.got.moved)))) best = { got, cols, rows, su, sv, off };
+        const [nu, nv] = got.used;
+        const [eu, ev] = [nu === 1 ? W : su, nv === 1 ? D : sv];
+        if (Math.max(eu, ev) > most + 1e-6 || (!loose && ((eu > 2 * ev && nv > 1) || (ev > 2 * eu && nu > 1)))) continue;
+        const off = Math.abs(Math.log(eu / ev));
+        if (!best || got.pts.length < best.got.pts.length || (got.pts.length === best.got.pts.length && (off < best.off - 1e-9 || (off < best.off + 1e-9 && got.moved < best.got.moved)))) best = { got, cols, rows, su: eu, sv: ev, off };
       }
     return best;
   };
@@ -157,6 +163,6 @@ export function arrange(s: Shape, turn: number, o: LayOpt): Laid | null {
   const cols = shrink(Math.max(c0, Math.round(Math.sqrt((o.n * W) / (D * fill))) || 1), W, o.w);
   const rows = shrink(Math.max(r0, Math.ceil(o.n / fill / cols)), D, o.d);
   const got = place(cols, rows, 0)!;
-  const [su, sv] = [along(0, W, cols).gap, along(0, D, rows).gap];
+  const [su, sv] = [got.used[0] === 1 ? W : along(0, W, cols).gap, got.used[1] === 1 ? D : along(0, D, rows).gap];
   return got.pts.length ? { pts: got.pts.map(f.back), cols, rows, su, sv, moved: got.moved, lost: got.lost, short: got.pts.length < o.n, wide: Math.max(su, sv) > most + 1e-6 } : null;
 }

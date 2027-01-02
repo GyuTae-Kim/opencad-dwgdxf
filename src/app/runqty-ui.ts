@@ -27,6 +27,7 @@ export function onTop(el: HTMLElement): void {
 export const RUN_STYLE = `
 .rq-panel{position:absolute;top:40px;right:8px;z-index:5;display:flex;flex-direction:column;width:min(400px,calc(100% - 16px));max-height:calc(100% - 130px);cursor:default;border:1px solid var(--border-soft);border-radius:8px;background:var(--bg-panel);box-shadow:0 8px 24px rgba(0,0,0,.4);color:var(--text);font-size:12.5px;user-select:none;-webkit-user-select:none;overflow:hidden}
 .rq-panel[hidden],.rq-panel [hidden]{display:none!important}
+.rq-panel:has(~.rq-over:not([hidden])){visibility:hidden}
 .rq-head{display:flex;align-items:center;gap:6px;padding:4px 4px 4px 10px;border-bottom:1px solid var(--border)}
 .rq-head h2{flex:1;margin:0;font-size:13px;font-weight:600}
 .rq-head button{display:inline-flex;align-items:center;justify-content:center;min-width:30px;min-height:30px;padding:0;border:0;border-radius:4px;background:transparent;color:inherit;cursor:pointer}
