@@ -157,7 +157,8 @@ export async function fillArea(area: Area, base: Kind, kinds: (i: number) => Kin
   const first = Math.atan2(long.b.y - long.a.y, long.b.x - long.a.x);
   const upright = (t: number): number => ((x) => (x > Math.PI / 2 + 1e-9 ? x - Math.PI : x <= -Math.PI / 2 + 1e-9 ? x + Math.PI : x))(Math.atan2(Math.sin(t), Math.cos(t)));
   const slanted = rules.angle > 0 && rules.angle < 90;
-  const turns = (rules.turn === null ? [first, ...postsTurn(area, things, first)].flatMap((t) => [t, t + Math.PI / 2]) : [rules.turn]).flatMap((t) => (rules.turn === null && slanted ? ([rules.lean, -rules.lean] as Lay['lean'][]) : [rules.lean]).map((lean) => ({ turn: upright(t), lean })));
+  // 읽는 쪽으로 반 바퀴 돌려 보므로 앞머리가 기우는 쪽도 함께 뒤집는다(832차): 오른쪽에서 왼쪽으로 방향을 찍으면 「그은 쪽」이 반대로 기울었다
+  const turns = (rules.turn === null ? [first, ...postsTurn(area, things, first)].flatMap((t) => [t, t + Math.PI / 2]) : [rules.turn]).flatMap((t) => (rules.turn === null && slanted ? ([rules.lean, -rules.lean] as Lay['lean'][]) : [rules.lean]).map((lean) => ({ turn: upright(t), lean: (Math.cos(upright(t) - t) < 0 ? -lean : lean) as Lay['lean'] })));
   type Try = { n: number; plate: Plate; y: number; way: Side };
   const tops: Try[] = [];
   let tried = 0;

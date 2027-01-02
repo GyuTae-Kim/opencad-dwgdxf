@@ -217,7 +217,8 @@ function lonersOf(ink: Ink, mine: (s: Stroke) => boolean, posts: readonly Poly[]
   const to = (p: Vec2): Vec2 => ({ x: p.x * ink.mm, y: p.y * ink.mm });
   const list = ink.strokes.filter(mine).map((s) => ({ s, a: to(s.a), b: to(s.b) }));
   const tree = boxTree(list.length, (i) => boundsOf([list[i]!.a, list[i]!.b]));
-  const others = ink.strokes.filter((s) => !mine(s)).map((s) => ({ a: to(s.a), b: to(s.b) }));
+  // 이름이 문도 창도 아닌 블록(등 · 가구)의 선은 기둥에 걸쳐 놓여도 벽의 개구부가 아니다(832차)
+  const others = ink.strokes.filter((s) => !mine(s) && (!s.names.length || !!said(s))).map((s) => ({ a: to(s.a), b: to(s.b) }));
   const rest = boxTree(others.length, (i) => boundsOf([others[i]!.a, others[i]!.b]));
   const own = new Set<Stroke>();
   /** 문이 도는 호의 두 끝과, 경첩에서 거기로 가는 방향 */
@@ -791,12 +792,14 @@ function trueGaps(gaps: readonly Gap[], posts: readonly Poly[], walls: readonly 
     const u = aheadOf(own, other[0]);
     // 비스듬히 선 기둥의 겉은 벽의 두 면에서 저마다 다른 거리에 있다(830차)
     const post = postAt(g, other)!;
-    const reach = (x: Vec2): number => {
-      const hit = meetLine(x, { x: x.x + u.x * (g.w + 2 * THICK), y: x.y + u.y * (g.w + 2 * THICK) }, post);
-      const d = hit.length > 1 ? Math.min(...hit.map((h) => dot(u, sub(h, x)))) : NaN;
-      return Math.abs(d - g.w) <= THICK ? d : g.w;
+    const ahead = (x: Vec2): number => ((hit) => (hit.length > 1 ? Math.min(...hit.map((h) => dot(u, sub(h, x)))) : Infinity))(meetLine(x, { x: x.x + u.x * (g.w + 2 * THICK), y: x.y + u.y * (g.w + 2 * THICK) }, post));
+    const reach = (x: Vec2, to: Vec2): number => {
+      // 벽의 면이 기둥의 옆면과 한 줄이면 1 mm 어긋난 것만으로 옆면의 가운데에 닿는다(832차): 조금 안쪽에서 본 앞면을 따른다
+      const [d, near] = [ahead(x), ahead(((e) => ({ x: x.x + e.x * SLIP, y: x.y + e.y * SLIP }))(unit(sub(to, x))))];
+      const at = d > near + 3 * SLIP ? near : d;
+      return Math.abs(at - g.w) <= THICK ? at : g.w;
     };
-    const to: Gap = { ...g, p: own, q: own.map((x) => ((d) => ({ x: x.x + u.x * d, y: x.y + u.y * d }))(reach(x))) as [Vec2, Vec2] };
+    const to: Gap = { ...g, p: own, q: own.map((x, i) => ((d) => ({ x: x.x + u.x * d, y: x.y + u.y * d }))(reach(x, own[1 - i]!))) as [Vec2, Vec2] };
     on.set(to, posts.indexOf(post));
     return [to];
   });

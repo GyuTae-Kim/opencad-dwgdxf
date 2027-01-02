@@ -4,6 +4,7 @@ import { XD_LIMIT, xdataSize } from '../../core/xdsize';
 import { packCfg, readCfg } from '../cfgmark';
 import { pitchOf } from '../roof/words';
 import { type Given, type Skin, readSection } from './section';
+import { BARS } from './stock';
 
 export const STEEL_APP = 'OPENCAD_STEEL';
 /** 기운 부재의 참길이를 아는 법: 두 끝의 높이 차(mm)나 물매의 글 */
@@ -46,8 +47,10 @@ export interface SteelCfg {
   typed: Record<string, string>;
   slopes: Record<string, Slope>;
   own: Own[];
+  /** 정척에서 자르기(832차): 시킬 길이(규격마다 고른 것이 먼저), 톱날의 폭, 한 가락에서 못 쓰는 끝, 이어 쓰기 */
+  stock: { bar: number | null; each: Record<string, number>; saw: number | null; trim: number | null; splice: boolean };
 }
-export const LIMITS = { reach: [0, 3000], tall: [1, 100_000], extra: [0, 100], times: [1, 999], kg: [0.01, 10_000], r: [0, 100], skin: [0.001, 100], rise: [0, 100_000], floor: [-20, 200] } as const;
+export const LIMITS = { saw: [0, 50], trim: [0, 3000], reach: [0, 3000], tall: [1, 100_000], extra: [0, 100], times: [1, 999], kg: [0.01, 10_000], r: [0, 100], skin: [0.001, 100], rise: [0, 100_000], floor: [-20, 200] } as const;
 const SKINS: readonly Skin[] = ['all', 'top', 'wrap', 'wrapTop'];
 
 type Raw = Record<string, unknown>;
@@ -57,6 +60,8 @@ const num = (v: unknown, [lo, hi]: readonly [number, number]): number | null => 
 const FAR = [-1e12, 1e12] as const;
 const slopeOf = (r: Raw): Slope => ((rise, pitch) => (rise !== null ? { rise } : pitchOf(pitch) === null ? {} : { pitch }))(num(r.rise, LIMITS.rise), text(r.pitch, 20));
 const pairs = <T extends object>(v: unknown, read: (x: unknown) => T | null): Record<string, T> => Object.fromEntries(Object.entries(obj(v)).flatMap(([k, x]) => ((got) => (k && k.length <= 60 && got && Object.keys(got).length ? [[k, got] as const] : []))(read(x))));
+
+const barOf = (v: unknown): number | null => BARS.find((b) => b === v) ?? null;
 
 /** 아무 값에서나 바른 것만 읽는다 */
 export function cfgOf(v: unknown): SteelCfg {
@@ -72,6 +77,7 @@ export function cfgOf(v: unknown): SteelCfg {
     given: pairs(o.given, (x): Given => ((r) => ((kg, rr, skin) => ({ ...(kg === null ? {} : { kg }), ...(rr === null ? {} : { r: rr }), ...(skin === null ? {} : { skin }) }))(num(r.kg, LIMITS.kg), num(r.r, LIMITS.r), num(r.skin, LIMITS.skin)))(obj(x))),
     typed: Object.fromEntries(Object.entries(obj(o.typed)).flatMap(([k, x]) => (k && k.length <= 20 && readSection(text(x)) ? [[k, text(x)]] : []))),
     slopes: pairs(o.slopes, (x) => slopeOf(obj(x))),
+    stock: ((r) => ({ bar: barOf(r.bar), each: Object.fromEntries(Object.entries(obj(r.each)).flatMap(([k, x]) => ((b) => (k && k.length <= 60 && b !== null ? [[k, b]] : []))(barOf(x)))), saw: num(r.saw, LIMITS.saw), trim: num(r.trim, LIMITS.trim), splice: r.splice === true }))(obj(o.stock)),
     own: (Array.isArray(o.own) ? o.own : []).map(obj).flatMap((r): Own[] => {
       const [x, y, name, slope] = [num(r.x, FAR), num(r.y, FAR), text(r.name, 60), slopeOf(r)];
       return x === null || y === null || !(name || r.off === true || r.flat === true || Object.keys(slope).length) ? [] : [{ x, y, ...(name ? { name } : {}), ...(r.off === true ? { off: true as const } : {}), ...(r.flat === true ? { flat: true as const } : {}), ...slope }];

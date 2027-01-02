@@ -20,7 +20,7 @@ import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
 import { LINES, NAMES, type RoofQty, WHYS, degOf, gradeText, roofOf } from './roof';
-import { RUN_STYLE } from './runqty-ui';
+import { RUN_STYLE, onTop } from './runqty-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
 import { type QuickPaint, canvasUiFont } from './view';
@@ -103,6 +103,7 @@ class RoofPanel {
     if (this.set !== set) [this.face, this.line, this.one, this.all, this.old] = [-1, null, -1, false, false];
     this.set = set;
     this.el.hidden = false;
+    onTop(this.el);
     this.result.hidden = true;
     this.app.view.overlay.roofs = (q) => this.paint(q);
     this.render();

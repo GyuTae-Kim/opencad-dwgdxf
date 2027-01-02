@@ -5,6 +5,22 @@ import { packCfg, readCfg } from '../cfgmark';
 import { type BillOpts, type Own, type Price, type Tail, dec } from './calc';
 
 export const BILL_APP = 'OPENCAD_BILL';
+/** 구역 하나: 도면의 닫힌 객체(h)나 찍은 점들(pts, 도면 좌표). 이름이 같으면 한 구역이다(832차) */
+export interface ZoneDef {
+  name: string;
+  h: string;
+  pts: [number, number][];
+}
+export interface ZoneCfg {
+  on: boolean;
+  list: ZoneDef[];
+  room: 'whole' | 'cut';
+  line: 'cut' | 'mid';
+  over: 'apart' | 'first';
+  /** 구역 밖의 것: 따로 둠 · 구역마다의 양의 몫으로 나눔 */
+  rest: 'apart' | 'share';
+}
+export const NO_ZONES: ZoneCfg = { on: false, list: [], room: 'whole', line: 'cut', over: 'apart', rest: 'apart' };
 /** 두 기능이 같은 것을 셀 수 있는 자리에서 고른 것. null이면 아직 고르지 않음 */
 export type Steel = 'calc' | 'drawn' | 'both';
 export type Board = 'wall' | 'room' | 'both';
@@ -28,8 +44,9 @@ export interface BillCfg extends BillOpts {
   prices: Price[];
   /** 넣은 표에 단가와 고친 것을 다 적지 못했다 */
   cut?: boolean;
+  zones: ZoneCfg;
 }
-export const FIRST_CFG: BillCfg = { off: [], parts: false, steel: null, board: null, tile: null, split: false, money: '', places: 3, step: '1', tail: 'near', own: {}, trades: [], docs: [], had: [], prices: [] };
+export const FIRST_CFG: BillCfg = { off: [], parts: false, steel: null, board: null, tile: null, split: false, money: '', places: 3, step: '1', tail: 'near', own: {}, trades: [], docs: [], had: [], prices: [], zones: NO_ZONES };
 export const STEPS = ['0.01', '1', '10', '100', '1000'] as const;
 export const TAILS: Record<Tail, string> = { near: '반올림', down: '버림', up: '올림' };
 
@@ -60,7 +77,17 @@ export function cfgOf(v: unknown): BillCfg {
   }
   out.trades = (Array.isArray(o.trades) ? o.trades : []).map(obj).flatMap((t) => (text(t.id) ? [{ id: text(t.id), name: text(t.name) }] : []));
   out.prices = pricesOf(o.prices);
+  out.zones = zonesOf(o.zones);
   return out;
+}
+function zonesOf(v: unknown): ZoneCfg {
+  const o = obj(v);
+  const far = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 1e12;
+  const list = (Array.isArray(o.list) ? o.list : []).map(obj).flatMap((z): ZoneDef[] => {
+    const pts = (Array.isArray(z.pts) ? z.pts : []).filter((p): p is [number, number] => Array.isArray(p) && p.length === 2 && p.every(far));
+    return text(z.h) || pts.length > 2 ? [{ name: text(z.name).slice(0, 40), h: text(z.h), pts: text(z.h) ? [] : pts }] : [];
+  });
+  return { on: o.on === true, list, room: o.room === 'cut' ? 'cut' : 'whole', line: o.line === 'mid' ? 'mid' : 'cut', over: o.over === 'first' ? 'first' : 'apart', rest: o.rest === 'share' ? 'share' : 'apart' };
 }
 /** 표에 적을 때는 이름표 없이 차례로만 적는다 */
 const slim = (p: Price): unknown[] => [p.name, p.spec, p.unit, ...p.p, p.one, p.waste];
@@ -69,6 +96,9 @@ export const pricesOf = (v: unknown): Price[] => (Array.isArray(v) ? v : []).map
 /** 표에 적을 값. 표 자신의 자료와 함께 객체 하나의 한도에 들어야 한다: 넘은 파일은 다른 프로그램이 열지 못할 수 있다. 길면 단가와 고친 것을 빼고 그렇게 적는다 */
 export function tableMark(c: BillCfg): XData {
   const x = packCfg(BILL_APP, { ...c, prices: c.prices.map(slim) });
-  return xdataSize([x]) <= XD_LIMIT - 4000 ? x : packCfg(BILL_APP, { ...c, own: {}, prices: [], cut: true });
+  const fits = (y: XData): boolean => xdataSize([y]) <= XD_LIMIT - 4000;
+  if (fits(x)) return x;
+  const y = packCfg(BILL_APP, { ...c, own: {}, prices: [], cut: true });
+  return fits(y) ? y : packCfg(BILL_APP, { ...c, own: {}, prices: [], zones: { ...c.zones, list: [] }, cut: true });
 }
 export const readTableMark = (e: Entity | undefined): BillCfg | null => ((v) => (v === undefined ? null : cfgOf(v)))(readCfg(BILL_APP, e));

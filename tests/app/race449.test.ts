@@ -252,7 +252,8 @@ const WAIT_TABLE: Record<string, number> = {
   'src/app/wallset-ui.ts': 1,
   // 818차 +2: frame-ui.ts — 칸마다의 두께를 읽는 slab.ts 조각을 받는 사이 도면이나 판이 바뀌었으면 그만둔다(app.active !== st, this.set === set)
   // 818차 bill-ui: 다시 모은 뒤 판이 그대로일 때만 그리고(아래 막는 꼴), 읽은 파일도 그 판일 때만 견준다. bill: 도면마다 모으는 사이 닫힌 도면이 있으면 버리고, 자리를 찍은 뒤 다른 도면이면 넣지 않는다
-  'src/app/bill-ui.ts': 3,
+  // 832차 +4: 구역의 둘레를 고르거나 찍는 사이 다른 도면으로 갔으면 넣지 않고(app.active === st), 그림을 기다리는 사이 도면이 닫혔으면 그만둔다(app.docs.includes). 구역을 넣은 뒤의 둘은 판을 열거나 다시 모으는 것이라 위가 막는다
+  'src/app/bill-ui.ts': 7,
   'src/app/bill.ts': 5,
   // 817차 셋과 셋: 벽 물량과 같다
   'src/app/slab-ui.ts': 2,
@@ -508,7 +509,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 450(116파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 454(116파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -528,7 +529,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 450 || Object.keys(seen).length !== 116) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 450·116)`);
+    if (total !== 454 || Object.keys(seen).length !== 116) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 454·116)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;

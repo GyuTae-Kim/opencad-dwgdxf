@@ -137,7 +137,8 @@ export function figureOf(split: Split, basis: Basis, no: number, len: number, h:
   /** 번호에는 밑줄이 있다(글 가운데에서 0.7배 아래) */
   const UNDER = 0.85;
   for (const { pts, best, name, t, rot, own } of tags) {
-    const [o, u, v] = [pts[0]!, sub(pts[1]!, pts[0]!), sub(pts.at(-1)!, pts[0]!)];
+    // 아랫변에 나란하게 조각을 두른 네모에서: 첫 귀에서 두 변으로 지은 마름모로는 세모의 반과 기운 사다리꼴의 한쪽을 보지 못했다(832차)
+    const [o, u, v] = ((e, l) => ((q) => ((x0, x1, y0, y1) => [{ x: pts[0]!.x + (x0 * e.x - y0 * e.y) / l, y: pts[0]!.y + (x0 * e.y + y0 * e.x) / l }, { x: ((x1 - x0) * e.x) / l, y: ((x1 - x0) * e.y) / l }, { x: (-(y1 - y0) * e.y) / l, y: ((y1 - y0) * e.x) / l }] as [Pt, Pt, Pt])(Math.min(...q.map((z) => z.x)), Math.max(...q.map((z) => z.x)), Math.min(...q.map((z) => z.y)), Math.max(...q.map((z) => z.y))))(pts.map((z) => ((d) => ({ x: (d.x * e.x + d.y * e.y) / l, y: (d.y * e.x - d.x * e.y) / l }))(sub(z, pts[0]!)))))(sub(pts[1]!, pts[0]!), size(sub(pts[1]!, pts[0]!)) || 1);
     // 조각을 열둘로 나눈 격자의 점들을 가운데에서 가까운 것부터
     const spots = [best, ...Array.from({ length: 121 }, (_, k) => ((m, n) => ({ x: o.x + m * u.x + n * v.x, y: o.y + m * u.y + n * v.y }))(((k % 11) + 1) / 12, (Math.floor(k / 11) + 1) / 12)).sort((a, b) => size(sub(a, best)) - size(sub(b, best)))];
     const turn = upright(rot);
@@ -145,7 +146,7 @@ export function figureOf(split: Split, basis: Basis, no: number, len: number, h:
       const box = boxAt(p, name, z, turn, UNDER);
       return box.every((q) => insideOf(pts, q)) && !busy.some((x) => overlaps(box, x)) && (own || !holes.some((f) => f(p) || box.some(f)));
     };
-    const found = [1, 0.8, 0.6, 0.45].flatMap((k) => ((p) => (p ? [{ p, z: k * t }] : []))(spots.find((p) => free(p, k * t))))[0] ?? { p: best, z: 0.45 * t };
+    const found = [1, 0.8, 0.6, 0.45, 0.35].flatMap((k) => ((p) => (p ? [{ p, z: k * t }] : []))(spots.find((p) => free(p, k * t))))[0] ?? { p: best, z: 0.45 * t };
     note(found.p, name, found.z, rot, true);
     busy.push(boxAt(found.p, name, found.z, turn, UNDER));
   }

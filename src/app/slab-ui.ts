@@ -15,7 +15,7 @@ import type { App, CommandContext } from './app';
 import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
-import { RUN_STYLE } from './runqty-ui';
+import { RUN_STYLE, onTop } from './runqty-ui';
 import { type BaseRow, PARTS, type SlabQty, WHY, type Why, pileKg, slabOf } from './slab';
 import { putSlabs, slabBox } from './slabset-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
@@ -118,6 +118,7 @@ class SlabPanel {
     if (this.set !== set) [this.sel, this.one, this.all, this.old] = ['', -1, false, false];
     this.set = set;
     this.el.hidden = false;
+    onTop(this.el);
     this.result.hidden = true;
     this.app.view.overlay.slabs = (q) => this.paint(q);
     this.render();

@@ -391,6 +391,7 @@
   "tests/app/xrefname628.test.ts": 99,
   "tests/app/xrefrot567.test.ts": 188,
   "tests/app/xrefvalue760.test.ts": 640,
+  "tests/app/zones832.test.ts": 2650,
   "tests/arraywords474.test.ts": 8808,
   "tests/askcard476.test.ts": 1367,
   "tests/askname491.test.ts": 174,
@@ -806,6 +807,7 @@
   "tests/grips/gripops.test.ts": 98,
   "tests/grips/round9-gripref.test.ts": 60,
   "tests/ground805.test.ts": 550,
+  "tests/handed832.test.ts": 2100,
   "tests/hatch/boundary.test.ts": 404,
   "tests/hatch/create.test.ts": 527,
   "tests/hatch/cross753.test.ts": 420,
@@ -1218,5 +1220,6 @@
   "tests/weights459.test.ts": 23,
   "tests/wordset800.test.ts": 1450,
   "tests/workflow-node24-400.test.ts": 901,
-  "tests/workflow-shell444.test.ts": 329
+  "tests/workflow-shell444.test.ts": 329,
+  "tests/zones832.test.ts": 1200
 }

@@ -20,7 +20,7 @@ import { type CoatQty, type CoatSum, LACKS, ROOM_LACKS, type RoomGroup, type Roo
 import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
-import { RUN_STYLE } from './runqty-ui';
+import { RUN_STYLE, onTop } from './runqty-ui';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
 import { icon } from './ui/icons';
 import { type QuickPaint, canvasUiFont } from './view';
@@ -102,6 +102,7 @@ class CoatPanel {
     if (this.set !== set) [this.sel, this.at, this.all, this.old] = [set.cfg.coats[0]?.id ?? '', null, false, false];
     this.set = set;
     this.el.hidden = false;
+    onTop(this.el);
     this.result.hidden = true;
     this.app.view.overlay.coats = (q) => this.paint(q);
     this.render();

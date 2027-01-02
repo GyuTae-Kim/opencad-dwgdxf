@@ -15,7 +15,7 @@ import type { App, CommandContext } from './app';
 import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
-import { RUN_STYLE } from './runqty-ui';
+import { RUN_STYLE, onTop } from './runqty-ui';
 import { type Node, type Own, type Sewer, sewerOf, type Written } from './sewer';
 import { type Kept, type Planned, SewerDraw, spread } from './sewer-draw';
 import { closeOnBack, h, parseDecimal } from './ui/dom';
@@ -111,6 +111,7 @@ class SewerPanel {
     this.set = set;
     set.id ??= set.own[0]?.id ?? null;
     this.el.hidden = false;
+    onTop(this.el);
     this.result.hidden = true;
     this.app.view.overlay.sewer = (q) => this.paint(q);
     this.render();

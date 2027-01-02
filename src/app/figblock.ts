@@ -45,5 +45,9 @@ export function figSum(list: readonly Entity[]): string {
   return `${s} ${t}`;
 }
 export const sameFig = (a: string, b: string): boolean => (([p, q], [r, s]) => q === s && Math.abs(Number(p) - Number(r)) <= 1e-6 * (1 + Math.abs(Number(p))))(a.split(' '), b.split(' '));
+const spotsOf = (e: Entity): readonly number[] => (e.type === 'LWPOLYLINE' ? Array.from(e.verts) : e.type === 'TEXT' ? [e.insert.x, e.insert.y] : e.type === 'MTEXT' ? [e.insert.x, e.insert.y] : []);
+/** 새로 지은 그림과 블록 안의 것이 점마다 같은지(832차). 더한 값만 보면 온 그림의 백만분의 일보다 적게 움직인 선과, 서로 반대로 움직여 합이 같은 것을 옛것인 채로 두었다 */
+export const sameInk = (a: readonly Entity[], b: readonly Entity[]): boolean =>
+  a.length === b.length && a.every((e, i) => ((o) => e.type === o.type && ((p, q) => p.length === q.length && p.every((v, k) => Math.abs(v - q[k]!) <= 1e-7 + 1e-10 * (Math.abs(v) + Math.abs(q[k]!))))(spotsOf(e), spotsOf(o)))(b[i]!));
 /** 바꾸는 일의 앞에 확장 자료의 이름을 더한다 */
 export const withApp = (doc: CadDocument, session: EditSession, app: string, ops: EditOp[]): EditOp[] => (ops.length ? [...missingAppOps(doc, [app], () => session.newHandle()), ...ops] : []);

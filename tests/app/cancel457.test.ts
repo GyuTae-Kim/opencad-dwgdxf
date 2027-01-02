@@ -212,7 +212,8 @@ const SIGNAL_TABLE: Record<string, number> = {
   'src/app/wallqty-ui.ts': 2,
   'src/app/wallqty.ts': 1,
   // 818차: 물량 내역서 — 도면을 준비하거나 표의 자리를 묻거나 다시 모으는 사이 그만두었으면 열거나 넣거나 고치지 않는다
-  'src/app/bill-ui.ts': 1,
+  // 832차 +2: 구역의 둘레를 고르거나 점으로 찍는 사이 그만두었으면 넣지 않는다
+  'src/app/bill-ui.ts': 3,
   'src/app/bill.ts': 2,
   // 819차: 방의 전개도 — 도면을 준비하거나 방과 자리를 묻거나 도면 글꼴의 말을 정하는 사이 그만두었거나 다른 도면으로 갔으면 열거나 넣거나 맞추지 않는다
   'src/app/elev-ui.ts': 1,
