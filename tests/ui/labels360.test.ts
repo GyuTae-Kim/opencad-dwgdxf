@@ -291,6 +291,8 @@ const FIELDS: Record<string, number> = {
   'app/bill-ui.ts': 7,
   // 833차: 두 판의 물량 견주기 — 고르는 칸과 수는 모두 감싼 label
   'app/billdiff-ui.ts': 2,
+  // 834차: 평면에서 IFC 만들기 — 고르는 칸 · 수 · 이름 · 체크는 모두 감싼 label
+  'app/bim-ui.ts': 4,
   // 819차: 방의 전개도 — 고르는 칸 · 수 · 체크는 모두 감싼 label
   'app/elev-ui.ts': 4,
   // 820차: 타일 나누기 — 위와 같다
@@ -422,12 +424,12 @@ const PLACEHOLDER_ONLY: [string, string][] = [
 ];
 
 describe('입력 칸·placeholder 자리 표(360차 — 표 밖 새 자리면 실패)', () => {
-  it('칸을 만드는 자리(374줄·97파일)와 placeholder 자리(59줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
+  it('칸을 만드는 자리(378줄·98파일)와 placeholder 자리(59줄)·textInput 자리 글(7)이 파일마다 360차 표와 같고, 보고 둔 placeholder만 칸이 그대로 있다', () => {
     const all = sources();
     // 눈멀지 않음: src를 읽었다
     expect(all.length).toBeGreaterThan(300);
     const fields = count(FIELD);
-    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(374);
+    expect(Object.values(fields).reduce((x, y) => x + y, 0)).toBe(378);
     expect(fields).toEqual(FIELDS);
     const ph = count(/placeholder/, (f) => f.startsWith('app/'));
     expect(Object.values(ph).reduce((x, y) => x + y, 0)).toBe(59);

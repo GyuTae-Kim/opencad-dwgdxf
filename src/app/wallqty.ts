@@ -66,6 +66,8 @@ export class WallQty {
   faults: Fault[] = [];
   /** 읽은 평면의 글들: 방의 이름(전개도 — 819차) */
   labels: Ink['labels'] = [];
+  /** 읽은 선들 모두: 벽마다의 객체와 홀로 선 기둥(IFC — 834차) */
+  ink: Ink | null = null;
   /** 창호표에서 읽은 부호의 수와, 이 도면의 창호표인지 */
   sched = { n: 0, own: false };
   private gen = -1;
@@ -113,6 +115,7 @@ export class WallQty {
     const inside = (p: Vec2): boolean => !a || (p.x >= a[0] && p.y >= a[1] && p.x <= a[2] && p.y <= a[3]);
     const ink: Ink = { ...all, strokes: all.strokes.filter((s) => inside(s.a) && inside(s.b)), bends: all.bends.filter((b) => inside(b.a) && inside(b.b)), fills: all.fills.filter((f) => f.ring.every(inside)), labels: all.labels.filter((l) => inside(l.c)) };
     this.labels = ink.labels;
+    this.ink = ink;
     // 기둥의 도면층은 고르지 않아도 기둥이다
     this.layers = layersOf(ink).filter((l) => !saysPost({ layer: l.key, names: [] }));
     const known = new Set(this.layers.map((l) => l.key));

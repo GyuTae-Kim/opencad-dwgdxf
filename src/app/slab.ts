@@ -43,7 +43,7 @@ import { inkOf } from './planink';
 import { type LayerPick, layersOf } from './plandim';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 
-const KEY = 'opencad.slab.v1';
+export const KEY = 'opencad.slab.v1';
 const EVERY: Rect = [-1e12, -1e12, 1e12, 1e12];
 export type Why = Bad | CellBad | 'disc' | 'none' | 'thick' | 'vague' | 'twice' | 'clash';
 export interface Fault {
@@ -631,6 +631,8 @@ const TABLE_WORDS = ['기초 · 슬래브 물량표', '부호', '크기(mm)', '�
 const sets = new WeakMap<DocState, SlabQty>();
 /** 그 도면의 칸을 마지막으로 읽은 것: 보 · 기둥 물량이 칸마다의 두께를 여기서 얻는다 */
 const readers = new WeakMap<DocState, SlabQty>();
+/** 그 도면에서 값을 정한 적이 있는지: 처음 값으로만 본 것은 아니다(834차 — 두 판을 견줄 때 어느 쪽 설정이 있는지) */
+export const knownSlab = (st: DocState): boolean => fileGet(KEY, st) !== undefined || [...st.doc.blocks].some(([k, b]) => /^\*(MODEL|PAPER)_SPACE/i.test(k) && b.entities.some((e) => !!e.xdata && !!readTableMark(e)));
 export function slabOf(app: App, st: DocState): SlabQty {
   let s = sets.get(st);
   if (!s) sets.set(st, (s = new SlabQty(app, st)));

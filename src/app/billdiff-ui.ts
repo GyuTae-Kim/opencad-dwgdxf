@@ -47,6 +47,19 @@ export async function openDiff(app: App, set: BillQty, was: DocState): Promise<v
   panels.set(app, panel);
   await panel.show(diffWith(app, set, was)!);
 }
+/** 이름들을 다섯까지 */
+const listed = (l: readonly string[]): string => l.slice(0, 5).join(', ') + (l.length > 5 ? ' \u2026' : '');
+/** 명령의 글로: 두 판을 맞출 점 하나 */
+export async function diffPoint(app: App, ctx: CommandContext): Promise<void> {
+  const panel = panels.get(app);
+  if (!panel) return;
+  panel.asking(true);
+  try {
+    await panel.point(ctx);
+  } finally {
+    panel.asking(false);
+  }
+}
 /** 명령의 글로: 표 넣기 · 그림 넣기 */
 export async function diffCommand(app: App, ctx: CommandContext, set: BillQty, what: 'table' | 'figure'): Promise<void> {
   const d = diffFor(set);
@@ -180,6 +193,38 @@ class DiffPanel {
     void this.gather();
   }
 
+  /** 찍을 때 물을 글과 찍은 점 */
+  private ask = '';
+  private got: Vec2 | null = null;
+  async point(ctx: CommandContext): Promise<void> {
+    const p = await ctx.getPoint(this.ask);
+    this.got = 'point' in p ? { x: p.point.x, y: p.point.y } : null;
+  }
+  /** 두 도면에서 같은 데를 한 점씩 찍는다(834차): 앞 판으로 옮겨 하나, 돌아와 하나. 그만두면 그대로 둔다 */
+  private async pick(d: BillDiff): Promise<void> {
+    const { app } = this;
+    const now = d.set.st;
+    if (d.gone || app.busyCommand) return;
+    const at: Vec2[] = [];
+    for (const [st, ask] of [[d.was, '앞 판에서 두 판에 모두 있는 점 지정(축이 만나는 데나 기둥의 귀):'], [now, '지금 판에서 같은 점 지정:']] as const) {
+      if (app.active !== st) app.activate(st);
+      if (st.space !== MODEL_SPACE) await app.setSpace(MODEL_SPACE);
+      if (this.el) this.el.hidden = st !== now;
+      [this.ask, this.got] = [ask, null];
+      if (app.active === st) await app.run('BILLQTY', 'DP');
+      const got = this.got as Vec2 | null;
+      if (!got) break;
+      at.push({ x: got.x * mmOf(st), y: got.y * mmOf(st) });
+    }
+    if (!app.docs.includes(now)) return;
+    if (app.active !== now) app.activate(now);
+    if (this.d !== d) return;
+    if (this.el) this.el.hidden = false;
+    if (at.length < 2) return this.tell(uiText('두 점을 모두 찍지 않아 맞추지 않았습니다.'), true);
+    const mm = (v: number): number => Math.round(v * 1000) / 1000;
+    this.again({ align: { on: true, x: mm(at[1]!.x - at[0]!.x), y: mm(at[1]!.y - at[0]!.y), sure: true } });
+  }
+
   private render(): void {
     const { d } = this;
     if (!d || !this.el) return;
@@ -211,6 +256,7 @@ class DiffPanel {
     const wide = this.tail.querySelector('details');
     const priced = !!delta && (delta.cash.a !== 0n || delta.cash.b !== 0n || (d.rows.length > 0 && d.rows.every((r) => r.cash)));
     const a = d.align?.on ? d.align : { x: 0, y: 0 };
+    const seen = d.vague ?? d.guess;
     const counted = d.rows.reduce((n, r) => n + r.moved, 0);
     this.said.replaceChildren(
       p(`${uiText('앞 판')}: ${d.was.saveName} \u2192 ${uiText('지금 판')}: ${set.st.saveName}`),
@@ -222,8 +268,10 @@ class DiffPanel {
       ] : []),
       ...(asks.align && !asks.set ? [
         ...(d.units.same ? [] : [p(uiFill('두 판의 단위가 다릅니다: 앞 판 {0}, 지금 판 {1}. 실제 길이로 맞춰 견줍니다.', d.units.was, d.units.now), 'bad')]),
-        ...(d.shifted && d.guess ? [p(uiFill('두 판의 원점이 다른 듯합니다. 앞 판을 오른쪽으로 {0} mm, 위로 {1} mm 옮기면 큰 것 {2}개 가운데 {3}개가 같은 자리입니다(그대로면 {4}개).', fixed(d.guess.x, 1), fixed(d.guess.y, 1), String(d.guess.of), String(d.guess.n), String(d.guess.stay)), 'bad')] : []),
-        h('div', { class: 'rq-row' }, this.button('이렇게 맞춰 견주기', () => this.again({ align: { on: true, x: a.x + (d.shifted ? d.guess!.x : 0), y: a.y + (d.shifted ? d.guess!.y : 0) } }), true), ...(d.shifted ? [this.button('원점은 그대로 견주기', () => this.again({ align: { on: false, x: 0, y: 0, ...d.align, sure: true } }))] : [])),
+        ...(d.vague ? [p(uiFill('두 판의 원점이 같은지 알 수 없습니다. 그대로면 큰 것 {0}개 가운데 {1}개가 같은 자리이고, 많이 겹치게 옮겨도 {2}개라 근거가 모자랍니다. 두 도면에서 같은 데를 한 점씩 찍어 맞추십시오.', String(d.vague.of), String(d.vague.stay), String(d.vague.n)), 'bad')] : []),
+        ...(d.shifted && d.guess?.by ? [p(uiFill(d.guess.by === 'axis' ? '두 판의 원점이 다릅니다. 앞 판을 오른쪽으로 {0} mm, 위로 {1} mm 옮기면 같은 이름의 축이 겹칩니다: {2}' : '두 판의 원점이 다릅니다. 앞 판을 오른쪽으로 {0} mm, 위로 {1} mm 옮기면 같은 이름의 구역이 겹칩니다: {2}', fixed(d.guess.x, 1), fixed(d.guess.y, 1), listed(d.guess.names!)), 'bad')] : []),
+        ...(d.shifted && d.guess && !d.guess.by ? [p(uiFill('두 판의 원점이 다른 듯합니다. 앞 판을 오른쪽으로 {0} mm, 위로 {1} mm 옮기면 큰 것 {2}개 가운데 {3}개가 같은 자리입니다(그대로면 {4}개).', fixed(d.guess.x, 1), fixed(d.guess.y, 1), String(d.guess.of), String(d.guess.n), String(d.guess.stay)), 'bad')] : []),
+        h('div', { class: 'rq-row' }, ...(d.vague ? [] : [this.button('이렇게 맞춰 견주기', () => this.again({ align: { on: true, x: a.x + (d.shifted ? d.guess!.x : 0), y: a.y + (d.shifted ? d.guess!.y : 0) } }), true)]), this.button('한 점씩 찍어 맞추기', () => void this.pick(d), !!d.vague), ...(d.shifted || d.vague ? [this.button('원점은 그대로 견주기', () => this.again({ align: { on: false, x: 0, y: 0, ...d.align, sure: true } }))] : [])),
       ] : []),
       ...(delta ? [
         ...(priced ? [
@@ -235,7 +283,7 @@ class DiffPanel {
         ...(d.blind.was + d.blind.now ? [p(uiFill('앞 판에서만 세지 못한 데 {0}곳, 지금 판에서만 세지 못한 데 {1}곳. 그 물량의 차이는 꼭 그 값이 아닙니다.', String(d.blind.was), String(d.blind.now)), 'bad')] : []),
         ...(d.sought ? [p(uiFill(d.sought.side === 'was' ? '앞 판에서는 방 면적표를 연 적이 없어, 지금 판의 방 자리에서 방 {0}개를 찾았습니다(찾지 못한 것 {1}개). 앞 판에만 있던 방은 들지 않습니다.' : '지금 판에서는 방 면적표를 연 적이 없어, 앞 판의 방 자리에서 방 {0}개를 찾았습니다(찾지 못한 것 {1}개). 지금 판에만 있는 방은 들지 않습니다.', String(d.sought.n), String(d.sought.lost)), 'bad')] : []),
         // 겹치는 것이 거의 없으면 모두 헐고 새로 지은 것이 아니라 자리가 다른 도면일 수 있다
-        ...(d.guess && 4 * d.guess.stay < d.guess.of ? [p(uiFill('큰 것 {0}개 가운데 두 판에서 같은 자리인 것이 {1}개뿐입니다. 원점이 다르면 「견주는 법」에 옮길 거리를 넣으십시오. 돌린 도면은 맞추지 못합니다.', String(d.guess.of), String(d.guess.stay)), 'bad')] : []),
+        ...(seen && 4 * seen.stay < seen.of ? [p(uiFill('큰 것 {0}개 가운데 두 판에서 같은 자리인 것이 {1}개뿐입니다. 원점이 다르면 「견주는 법」에서 한 점씩 찍어 맞추거나 옮길 거리를 넣으십시오. 돌린 도면은 맞추지 못합니다.', String(seen.of), String(seen.stay)), 'bad')] : []),
         ...(set.docs.length > 1 ? [p(uiText('이 도면 하나만 견줍니다. 내역서에 함께 모은 다른 도면은 들지 않습니다.'), 'bad')] : []),
       ] : []),
       this.result,
@@ -250,7 +298,7 @@ class DiffPanel {
         ...(d.lone.length ? [p(`${uiText('한 판에서만 센 적이 있어 그 설정으로 두 판을 모두 센 물량')}: ${d.lone.map((x) => `${uiText(SOURCES[x.src])} (${uiText(x.from === 'was' ? '앞 판' : '지금 판')})`).join(', ')}`, 'dim')] : []),
         ...(d.priced ? [p(uiText('앞 판의 단가는 그 도면의 내역서에 적힌 것입니다.'), 'dim')] : [p(uiText('앞 판에 적힌 단가가 없어 두 판을 모두 지금 단가로 셈했습니다.'), 'dim')]),
       ] : []),
-      p(uiText('벽 \u00b7 방의 마감 \u00b7 타일 \u00b7 천장 \u00b7 바르는 것 \u00b7 철골 \u00b7 포장을 견줍니다. 나머지 물량은 여기에 들지 않습니다.') + (d.left.length ? ` ${uiText('지금 내역서에 있는데 견주지 않은 물량')}: ${d.left.map((s) => uiText(SOURCES[s])).join(', ')}` : ''), d.left.length ? 'bad' : 'dim'),
+      p(uiText('벽 \u00b7 방의 마감 \u00b7 타일 \u00b7 천장 \u00b7 바르는 것 \u00b7 철골 \u00b7 포장 \u00b7 보와 기둥 \u00b7 기초와 슬래브 \u00b7 지붕을 견줍니다. 나머지 물량은 여기에 들지 않습니다.') + (d.left.length ? ` ${uiText('지금 내역서에 있는데 견주지 않은 물량')}: ${d.left.map((s) => uiText(SOURCES[s])).join(', ')}` : ''), d.left.length ? 'bad' : 'dim'),
       h('details', wide?.open ? { open: true } : {}, h('summary', {}, '셈한 법'), ...HOW.map((x) => h('p', { class: 'dim' }, x))),
     );
   }
@@ -312,7 +360,7 @@ class DiffPanel {
       this.field('같은 자리로 보는 거리(mm)', this.number(d.tol, [0, 200], (tol) => this.again({ tol }))),
       this.field('앞 판을 오른쪽으로 옮김(mm)', this.number(a.x, [-1e9, 1e9], (x) => this.again({ align: { on: true, x, y: a.on ? a.y : 0, sure: true } }))),
       this.field('앞 판을 위로 옮김(mm)', this.number(a.y, [-1e9, 1e9], (y) => this.again({ align: { on: true, x: a.on ? a.x : 0, y, sure: true } }))),
-      h('div', { class: 'rq-row' }, this.button('다시 세기', () => void this.gather()), this.button('견주기 그만', () => (diffWith(this.app, d.set, null), this.close())))));
+      h('div', { class: 'rq-row' }, this.button('한 점씩 찍어 맞추기', () => void this.pick(d)), this.button('다시 세기', () => void this.gather()), this.button('견주기 그만', () => (diffWith(this.app, d.set, null), this.close())))));
   }
 
   // --- 그림 -----------------------------------------------------------------------

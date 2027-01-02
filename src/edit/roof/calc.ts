@@ -331,17 +331,21 @@ export function readRoof(inp: RoofIn): RoofRead {
   };
   const meets = (e: (typeof edges)[number], k: number, u: Vec2, n: number, v: Vec2): number => (e.l === k ? meet(e, gradOf(k, u), gradOf(n, v)) : meet(e, gradOf(n, v), gradOf(k, u)));
   /** 이 선에서 두 면의 쪽을 어떻게 골라도 꺾여 만나지 않으면, 너머의 면이 이 선에 직각으로 낮아질 수 있을 때 그쪽도 대어 본다 */
+  // 한 선은 한 번만 더한다(834차): 아래에서 버린 쪽을 다시 더하면 더하고 버리기를 끝없이 되풀이한다
+  const grown = new Set<string>();
   const wider = (k: number): boolean => {
     const list = cands.get(k)!;
     if (list.length === 1 || all[k]!.u) return false;
-    const more = ofFace[k]!.flatMap((e) => {
+    const more = ofFace[k]!.flatMap((e, i) => {
+      if (grown.has(`${k} ${i}`)) return [];
       const n = e.l === k ? e.r : e.l;
       const own = out(e, k);
       const other = isRoof(n) ? cands.get(n)! : [];
       if (list.some((u) => angleTo(u, own) < 3 * DEG) || !other.some((v) => angleTo(v, own) < 3 * DEG)) return [];
       const clash = !list.length || (all[k]!.g !== null && all[n]!.g !== null && list.every((u) => other.every((v) => meets(e, k, u, n, v) < 2)));
-      return clash ? [{ u: own, long: e.long }] : [];
+      return clash ? [{ u: own, long: e.long, i }] : [];
     });
+    for (const { i } of more) grown.add(`${k} ${i}`);
     if (more.length) cands.set(k, [...list, ...some(more)]);
     return more.length > 0;
   };

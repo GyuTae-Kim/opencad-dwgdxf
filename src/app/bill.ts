@@ -141,7 +141,7 @@ export async function partsOf(app: App, st: DocState, doc: number, opened = open
       ];
     });
     out.push({
-      src: 'frame', doc, takes, gaps, notes: [], over: f.cfg.first === 'slab', times: f.cfg.times,
+      src: 'frame', doc, takes, gaps, notes: [], dark: [...f.faults.map((x) => x.at), ...[...(f.plan?.gaps.map((g) => g.at) ?? []), ...(f.plan?.bare.map((b) => b.c) ?? [])].map((p) => ({ x: p.x / f.k, y: p.y / f.k }))], over: f.cfg.first === 'slab', times: f.cfg.times,
       spot: (row) => ((r) => (r ? { handles: f.handles(r), pts: [...r.beams.flatMap((i) => ((b) => b.ends.map((e) => ({ x: (b.o.x + b.u.x * e.s) / f.k, y: (b.o.y + b.u.y * e.s) / f.k })))(f.plan!.beams[i]!)), ...r.columns.map((i) => ((c) => ({ x: c.x / f.k, y: c.y / f.k }))(f.plan!.columns[i]!.c))] } : NONE))(f.rows.find((x) => x.key === row)),
     });
   }
@@ -173,7 +173,7 @@ export async function partsOf(app: App, st: DocState, doc: number, opened = open
         ...(r.kg === null ? [{ ...own, trade: 'rc' as const, name: '철근', spec: '?', unit: 'kg' as const, qty: null }] : r.steel.map((x) => ({ ...own, trade: 'rc' as const, name: '철근', spec: x.bar, unit: 'kg' as const, qty: x.kg, rough: true, on: on('area') }))),
       ];
     });
-    out.push({ src: 'slab', doc, takes, gaps: foot + bay, notes: [], over: s.rows.some((r) => r.kind === 'over'), ...(s.rows.some((r) => r.kind === 'slab') ? { times: s.cfg.times } : {}), spot: (row) => ((r) => (r ? { handles: r.items.map((x) => x.h).filter((h) => h), pts: r.items.flatMap((x) => x.rings.flat()) } : NONE))(s.rows.find((x) => x.key === row)) });
+    out.push({ src: 'slab', doc, takes, gaps: foot + bay, notes: [], dark: [...s.faults.map((x) => x.at), ...s.bare.map((x) => x.at), ...s.lone, ...s.loose], over: s.rows.some((r) => r.kind === 'over'), ...(s.rows.some((r) => r.kind === 'slab') ? { times: s.cfg.times } : {}), spot: (row) => ((r) => (r ? { handles: r.items.map((x) => x.h).filter((h) => h), pts: r.items.flatMap((x) => x.rings.flat()) } : NONE))(s.rows.find((x) => x.key === row)) });
   }
   // --- 배근도의 철근 ----------------------------------------------------------------------
   const b = rebarOf(app, st);
@@ -287,7 +287,7 @@ export async function partsOf(app: App, st: DocState, doc: number, opened = open
     const edges = (names: readonly string[]): Piece[] => r.read.runs.flatMap((x, i): Piece[] => (names.includes(x.name) ? [{ k: 'line', id: `edge ${i}`, v: x.long, pts: x.pts.map(r.back) }] : []));
     if (r.roofs.length)
       out.push({
-        src: 'roof', doc, gaps: r.roofs.length - area + r.read.faces.filter((f) => f.kind === 'isle').length + r.read.dark.length, times: 1, notes: [],
+        src: 'roof', doc, gaps: r.roofs.length - area + r.read.faces.filter((f) => f.kind === 'isle').length + r.read.dark.length, times: 1, notes: [], dark: [...[...r.roofs.filter((f) => f.area === null), ...r.read.faces.filter((f) => f.kind === 'isle')].map((f) => r.back(centreOf(f.loops[0]!))), ...r.read.dark.map((d) => r.back({ x: (d.a.x + d.b.x) / 2, y: (d.a.y + d.b.y) / 2 }))],
         takes: [
           { row: 'area', label: uiText('지붕면'), trade: 'roof', name: '지붕면', spec: '기운 넓이', unit: 'm²', qty: area ? t.area : null, least: t.least, on: faces },
           ...t.lines.map((l) => ({ row: l.name, label: uiText(LINES[l.name]), trade: 'roof' as const, name: LINES[l.name], spec: '지붕', unit: 'm' as const, qty: l.long, least: t.short, on: () => edges([l.name]) })),

@@ -325,9 +325,15 @@ export function stripAmounts({ pads, strips }: Bases, o: BaseOpts): Amount[] {
     }
     const p = (s: number, q: number): Vec2 => ({ x: b.o.x + b.u.x * s - b.u.y * q, y: b.o.y + b.u.y * s + b.u.x * q });
     const [w, s0, s1] = [b.b / 2, b.ends[0].s, b.ends[1].s];
-    const pts = [p(s0, -w), p(s1, -w), p(s1, w), p(s0, w)];
-    const held = [false, b.ends[1].stop.k !== 'tip', false, b.ends[0].stop.k !== 'tip'];
-    const loop = pts.map((a, i): Rim => ({ a, b: pts[(i + 1) % 4]!, to: { k: held[i] ? 'hold' : 'free' } }));
+    // 기초가 끝의 일부만 막으면 거기 닿은 가닥만 정착한다(834차): 전에는 모두 정착한 것으로 세었다
+    const tip = (k: 0 | 1): Rim[] => {
+      const { s, stop } = b.ends[k];
+      const at = stop.k === 'tip' || stop.k === 'column' ? endsAt(rings, strip, k) : [];
+      const in2 = (q: number): boolean => (at.length ? at.some((m) => q > m.t0 && q < m.t1) : stop.k !== 'tip');
+      const qs = [-w, w, ...at.flatMap((m) => [m.t0, m.t1])].filter((q, i, l) => q >= -w && q <= w && l.indexOf(q) === i).sort((x, y) => (k ? x - y : y - x));
+      return qs.slice(1).map((q, i): Rim => ({ a: p(s, qs[i]!), b: p(s, q), to: { k: in2((q + qs[i]!) / 2) ? 'hold' : 'free' } }));
+    };
+    const loop: Rim[] = [{ a: p(s0, -w), b: p(s1, -w), to: { k: 'free' } }, ...tip(1), { a: p(s1, w), b: p(s0, w), to: { k: 'free' } }, ...tip(0)];
     // 「단변」은 폭을 가로지르는 것이다: 폭보다 짧은 토막에서도
     const across = { x: -b.u.y, y: b.u.x };
     const got = barsOf(e, { loops: [loop], axes: { short: across, long: b.u, x: across, y: b.u, clear: [b.b, s1 - s0] }, cover: o.coverF, bend: o.bend, inset: o.coverF }, o);

@@ -188,11 +188,14 @@ export class Elevs {
     if (this.motion && this.cfg.own.length + this.cfg.rooms.length + this.cfg.highs.length + (this.walls?.cfg.own.length ?? 0)) this.once();
     return true;
   }
+  /** 벽을 읽기 전에 더 정할 것(834차) */
+  protected tune(_q: WallQty): void {}
   private once(): boolean {
     const { app, st, cfg } = this;
     // 벽 물량에서 고른 벽의 도면층과 정한 문 · 창을 따르고, 여기서 고른 것이 먼저다
     const q = new WallQty(app, st);
     q.cfg = { ...q.cfg, cut: true, sched: true, mm: cfg.mm || q.cfg.mm, area: cfg.area, walls: cfg.walls ?? q.cfg.walls, own: [...cfg.own, ...q.cfg.own].flatMap((o) => (this.motion ? [this.now(o), o] : [o])), given: cfg.given.length ? cfg.given.map(([m, w, h]) => [m, w, h]) : q.cfg.given };
+    this.tune(q);
     if (!q.load()) return false;
     [this.gen, this.mm, this.walls, this.sched] = [st.gen, q.mm, q, q.sched.n];
     this.placed = this.marks();
@@ -270,7 +273,9 @@ export class Elevs {
     const here = openingsIn(this.st).sizes;
     return here.size ? here.get(mark)?.sill : this.cfg.given.find((g) => g[0] === mark)?.[3];
   }
-  private openOf(hole: Hole, x0: number, x1: number, tall: number | null): OpenAt {
+  /** 그 자리의 높이: 그 자리만의 것, 창호표, 함께 쓰는 것의 차례. 모르면 null(834차) */
+  heightOf = (hole: Hole): number | null => ((typed) => this.highOf(hole)?.h ?? hole.told?.h ?? typed)(hole.kind === 'door' ? this.cfg.door : hole.kind === 'window' ? this.cfg.window : hole.kind === 'open' ? this.cfg.open : null);
+  openOf(hole: Hole, x0: number, x1: number, tall: number | null): OpenAt {
     const { cfg } = this;
     const { kind, told } = hole;
     const own = this.highOf(hole);

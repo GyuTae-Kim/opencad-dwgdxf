@@ -223,6 +223,7 @@ describe('다) 소스 셈 — 상태 글을 알리는 칸과 기록 줄 뒤 알�
       // 818차: 물량 내역서 판의 결과
       'src/app/bill-ui.ts': 1,
       'src/app/billdiff-ui.ts': 1,
+      'src/app/bim-ui.ts': 1,
       // 819차: 전개도 판의 결과
       'src/app/elev-ui.ts': 1,
       // 820차: 타일 나누기 판 — 위와 같다

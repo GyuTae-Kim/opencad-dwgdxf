@@ -273,6 +273,8 @@ const SITES: Record<string, number> = {
   'app/bill-ui.ts': 3,
   // 833차: 같은 자리로 보는 거리와 옮길 거리 — 읽지 못하면 앞의 값으로 되돌리고 판의 알림 줄에 까닭을 말한다
   'app/billdiff-ui.ts': 1,
+  // 834차: 세울 높이의 수와 층의 이름 — 위와 같다. 이름은 틀릴 수 없다
+  'app/bim-ui.ts': 2,
   // 819차: 높이 — 읽지 못하면 앞의 값으로 되돌리고 판의 알림 줄에 까닭을 말한다
   'app/elev-ui.ts': 1,
   // 820차: 타일의 크기 · 줄눈 · 높이 · 톱날 · 여유 — 위와 같다
@@ -326,7 +328,7 @@ describe('값을 받는 칸 자리 표(354차 — 표 밖 새 자리면 실패)'
     }
     // 눈멀지 않음: src를 읽었고 자리가 많다
     expect(all.length).toBeGreaterThan(300);
-    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(114);
+    expect(Object.values(got).reduce((x, y) => x + y, 0)).toBe(116);
     expect(got).toEqual(SITES);
     const src = new Map(all);
     for (const f of ['app/ui/dom.ts', 'app/dimstyle.ts']) {

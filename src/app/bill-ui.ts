@@ -15,7 +15,7 @@ import type { App, CommandContext } from './app';
 import { unread } from './batchrun';
 import type { DocState } from './docstate';
 import { type BillQty, COMMANDS, COSTS, LACKS, ROUGH, SOURCES, type Source, billFor, oldOf, rowsOf, unitText } from './bill';
-import { diffCommand, openDiff } from './billdiff-ui';
+import { diffCommand, diffPoint, openDiff } from './billdiff-ui';
 import { baseName, download } from './export';
 import { showFree } from './freerect';
 import { uiFill, uiText } from './i18n-text';
@@ -34,7 +34,7 @@ const STYLE = `
 const own = (text: string, cls = ''): HTMLElement => h('span', { translate: 'no', ...(cls ? { class: cls } : {}) }, text);
 const panels = new WeakMap<App, BillPanel>();
 
-/** BILLQTY: arg는 판의 단추가 준다 — T 표 넣기, S 넣은 표 맞추기, PICK 구역의 둘레 고르기, ZONE 구역의 둘레를 점으로 찍기, DT와 DG 두 판을 견준 표와 그림 넣기 */
+/** BILLQTY: arg는 판의 단추가 준다 — T 표 넣기, S 넣은 표 맞추기, PICK 구역의 둘레 고르기, ZONE 구역의 둘레를 점으로 찍기, DT와 DG 두 판을 견준 표와 그림 넣기, DP 두 판을 맞출 점 */
 export async function billQty(app: App, ctx: CommandContext, arg?: string): Promise<void> {
   const st = app.active;
   if (!st) return;
@@ -42,6 +42,11 @@ export async function billQty(app: App, ctx: CommandContext, arg?: string): Prom
   const panel = panels.get(app) ?? new BillPanel(app);
   panels.set(app, panel);
   const what = arg?.trim().toUpperCase() ?? '';
+  if (what === 'DP') {
+    // 앞 판으로 가 있는 동안에는 그 판의 내역서도 접는다
+    panel.asking(true);
+    return diffPoint(app, ctx).finally(() => panel.asking(false));
+  }
   await app.edits.flush(st);
   if (st.space !== MODEL_SPACE && !what) await app.setSpace(MODEL_SPACE);
   if (app.active !== st || ctx.signal?.aborted) return;

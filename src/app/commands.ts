@@ -589,6 +589,12 @@ export function registerCommands(app: App): void {
     title: '포장 · 경계석 물량',
     run: async (ctx, arg) => (await import('./pave-ui')).paveQty(app, ctx, arg),
   });
+  // 평면에서 IFC 만들기(834차). Architecture · MEP · Civil 3D에는 같은 이름의 명령이 있어 그 도구로 그린 벽과 문을 내지만, 순정 AutoCAD에는 없다: 여기서는 평면의 선에서 읽은 벽 · 문 · 창 · 방 · 기둥을 넣은 높이로 세운다
+  app.register({
+    name: 'IFCEXPORT',
+    title: '평면에서 IFC 만들기',
+    run: async (ctx, arg) => (await import('./bim-ui')).ifcExport(app, ctx, arg),
+  });
   // 방수 · 단열 · 미장 물량(829차). 순정 AutoCAD에 없는 이름이다: 방의 이름마다 바닥과 벽과 천장의 어디에 얼마나 높이 바르는지를 정하면 넓이와 구석의 길이와 시키는 양을 셈한다
   app.register({
     name: 'COATQTY',

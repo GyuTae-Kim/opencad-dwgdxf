@@ -107,6 +107,7 @@ const RIBBON: Record<string, Verdict> = {
   'CAD 표준': { around: '첫 화면 소개 글(도면을 그리고 고치고 저장하는 웹 캐드)' },
   'PNG로 내보내기': { around: '리본 「PNG」 풍선 「이미지」' },
   'SVG로 내보내기': { around: '리본 「SVG」 풍선 「벡터 그림」' },
+  '평면에서 IFC 만들기': { around: '형식 이름 — 리본 「출력」 탭의 같은 단추 풍선 「건물의 3D 모델을 주고받는 IFC 파일」' },
   '플롯(PDF)…': { around: '여는 창 제목 「플롯(PDF로 출력)」' },
   '게시(배치를 PDF로)…': { around: '여는 창 「PDF 한 파일에 담습니다」' },
 };

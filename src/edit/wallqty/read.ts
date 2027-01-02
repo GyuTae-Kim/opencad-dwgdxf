@@ -73,6 +73,10 @@ export interface Span {
   tees: number[];
   /** 도면 좌표의 조각들 */
   polys: Poly[];
+  /** 벽을 따라가는 쪽과, 그 줄에서 두 면까지 비킨 거리(셈하는 좌표 — 834차). 자리 u는 e로 잰 것이다 */
+  e: Vec2;
+  lo: number;
+  hi: number;
 }
 /** bay = 벽의 선이 없이 기둥 사이에 두 줄만 그은 데(app/wallqty.ts가 단다) */
 export type Why = 'layers' | 'between' | 'lost' | 'blob' | 'curve' | 'single' | 'hatch' | 'wide' | 'steps' | 'loner' | 'apart' | 'bay';
@@ -502,7 +506,8 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
       let best = Infinity;
       for (const i of hits(bars, Math.min(p.x, q.x) - 1, Math.min(p.y, q.y) - 1, Math.max(p.x, q.x) + 1, Math.max(p.y, q.y) + 1)) {
         const [s, t] = [into(b.e, all[i]!.a), into(b.e, all[i]!.b)];
-        if (Math.abs(s.y - t.y) < 1e-6 || Math.min(s.y, t.y) > v || Math.max(s.y, t.y) < v) continue;
+        // 거의 나란한 줄은 벽의 끝이 아니다(834차): 개구부를 덮은 줄의 끝이 4 mm 떨어진 점에 붙어 기울면 v를 비스듬히 지나, 창 1,000에서 벽이 963만에 끝난다고 했다
+        if (Math.abs(s.y - t.y) < 0.02 * Math.abs(s.x - t.x) + 1e-6 || Math.min(s.y, t.y) > v || Math.max(s.y, t.y) < v) continue;
         const d = (s.x + ((v - s.y) / (t.y - s.y)) * (t.x - s.x) - u) * dir;
         if (d > -1.5 && d < best) best = d;
       }
@@ -725,7 +730,7 @@ export function readWalls(ink0: Ink, isWall: (layer: string) => boolean, isPost:
         return opt.cut ? without(on, hid) : merged([...on, ...hid.flatMap(([p, q]) => runs.flatMap(([a, c]): [number, number][] => ((y, z) => (z - y > 1 ? [[y, z]] : []))(Math.max(p, a, x.u0), Math.min(q, c, x.u1))))]);
       };
       const look = (t: number): Look => ({ t, layers: x.layers ? x.layers.split('\n') : [], pat: x.pat ?? '', mark });
-      const span = (t: number, long: number): Span => ({ look: look(t), long, runs, faces: [seen(0), seen(1)], holes: mine, tees: (tees.get(b) ?? []).filter(inIt), polys: polys.map((p) => p.map(spot)) });
+      const span = (t: number, long: number): Span => ({ look: look(t), long, runs, faces: [seen(0), seen(1)], holes: mine, tees: (tees.get(b) ?? []).filter(inIt), polys: polys.map((p) => p.map(spot)), e: b.e, lo: b.lo, hi: b.hi });
       if (deep.length && opt.plies === 'each') for (const [i, p] of [...deep, b.hi].entries()) ((t) => t >= THIN && spans.push(span(t, area / thick(b))))(p - [b.lo, ...deep][i]!);
       else spans.push(span(thick(b), area / thick(b)));
     }

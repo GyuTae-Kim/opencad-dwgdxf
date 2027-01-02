@@ -58,7 +58,7 @@ describe('더 보기 단추는 메뉴를 연다고 알리고 열림 상태를 �
     const more = mv.bar.lastElementChild as HTMLButtonElement;
     expect(more.classList.contains('vb-more')).toBe(true);
     // 이름·제목 풍선은 그대로(252차) — 426차: 안에 더한 한 손가락 길(확대·축소·초점이동)도 이른다
-    expect(more.getAttribute('aria-label')).toBe('더 보기: 빠른 측정·방 면적표·도면층 물량표·배관·기호·회로·조도·덮는 범위·주차·계단·전개도·타일·천장·지반·관로·철근·보·철골·벽·기초·지붕·방수·포장·내역서·좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동');
+    expect(more.getAttribute('aria-label')).toBe('더 보기: 빠른 측정·방 면적표·도면층 물량표·배관·기호·회로·조도·덮는 범위·주차·계단·전개도·타일·천장·지반·관로·철근·보·철골·벽·기초·지붕·방수·포장·내역서·IFC·좌표·찾기·참조 파일·보기 링크·확대·축소·초점이동');
     expect(more.getAttribute('aria-haspopup')).toBe('menu');
     expect(more.getAttribute('aria-expanded')).toBe('false');
     const menu = () => document.querySelector<HTMLElement>('.menu[role="menu"]');
@@ -75,7 +75,7 @@ describe('더 보기 단추는 메뉴를 연다고 알리고 열림 상태를 �
     await open();
     // 426차: 좌표·찾기·참조 파일·보기 링크 + 한 손가락 길 셋(확대·축소·초점이동). 776차: 맨 앞에 빠른 측정, 777차: 그다음 방 면적표, 783차: 그다음 도면층 물량표, 827차: 그다음 지붕 물량, 828차: 그다음 포장 · 경계석 물량
     // 806차: 도면층 물량표 다음에 배관 · 배선과 지반 · 토공량, 808차: 그 사이에 기호 세기, 822차: 그 뒤에 전기 회로, 823차: 그 뒤에 조도 계산, 824차: 그 뒤에 덮는 범위, 810차: 그 뒤에 주차 구획, 811차: 그 뒤에 계단, 812차: 지반 뒤에 관로 종단도, 813차: 그 뒤에 철근 일람표, 815차: 그 뒤에 보 · 기둥 물량, 816차: 그 뒤에 벽 물량, 817차: 그 뒤에 기초 · 슬래브 물량, 818차: 그 뒤에 물량 내역서
-    expect(items()).toHaveLength(31);
+    expect(items()).toHaveLength(32);
     menu()!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     expect(menu()).toBeNull();
     expect(more.getAttribute('aria-expanded')).toBe('false');

@@ -38,7 +38,9 @@ it('앞 판을 고르고 · 설정을 정하고 · 자리로 가고 · 평면과
   const zoom = vi.fn();
   Object.assign(app, { docs: [st, was.st], pickerFor, setSelection: vi.fn(), clearSelection: vi.fn(), edits: { flush: async () => {} }, ensureScene: async () => {}, coverEls: [], cmd: { el: document.createElement('div'), print }, fontLib: { require: async () => {}, cjkFace: { glyph: () => null } }, text: new TextEngine(null) });
   Object.assign(app.view, { el, requestOverlay: vi.fn(), visibleWorld: () => [0, 0, 100, 100], pixelSize: () => 1, worldToScreen: (x: number, y: number) => ({ x, y: 100 - y }), zoomRect: zoom });
-  const go = (arg?: string): Promise<void> => billQty(app, { ...ctx(), print, getPoint: async () => ({ point: { x: 0, y: -40000 } }) } as never, arg);
+  /** 차례로 찍을 점들. null이면 그만둔다 */
+  const at: ({ x: number; y: number } | null)[] = [];
+  const go = (arg?: string): Promise<void> => billQty(app, { ...ctx(), print, getPoint: async () => ((p) => (p === undefined ? { point: { x: 0, y: -40000 } } : p ? { point: p } : { key: '' }))(at.shift()) } as never, arg);
   Object.assign(app, { run: vi.fn((_: string, arg?: string) => go(arg)) });
   const panel = (name = '두 판의 물량 견주기'): HTMLElement => document.querySelector(`.rq-panel[aria-label="${name}"]`)!;
   const nameOf = (x: Element): string => x.getAttribute('aria-label') ?? x.closest('label')?.firstElementChild?.textContent ?? x.textContent ?? '';
@@ -98,6 +100,16 @@ it('앞 판을 고르고 · 설정을 정하고 · 자리로 가고 · 평면과
   await vi.waitFor(() => expect(rows()[0]).toBe('철골H-200×100×5.5×8 · 615.100 → 205.000 kg |  | −410.100 | ≥ −410.100 | 단가 없음'), wait);
   await go('DG');
   expect([marks().length, inside().filter((e) => e.type === 'TEXT').length]).toEqual([1, 2]);
+  // 834차: 두 도면에서 같은 데를 한 점씩 찍어 맞춘다. 하나만 찍고 그만두면 그대로 둔다
+  Object.assign(app, { activate: vi.fn((s: typeof st) => void (app.active = s)) });
+  at.push({ x: 0, y: 0 }, null);
+  button('한 점씩 찍어 맞추기').click();
+  await vi.waitFor(() => expect(panel().querySelector('[role=status]')!.textContent).toBe('두 점을 모두 찍지 않아 맞추지 않았습니다.'), wait);
+  expect([app.active === st, diffFor(billFor(app, st))!.align]).toEqual([true, null]);
+  at.push({ x: 0, y: 3000 }, { x: 0, y: 0 });
+  button('한 점씩 찍어 맞추기').click();
+  await vi.waitFor(() => expect(lines()).toContain('앞 판을 오른쪽으로 0.0 mm, 위로 -3000.0 mm 옮겨 견줬습니다.'), wait);
+  expect([app.active === st, diffFor(billFor(app, st))!.align, rows()[0]]).toEqual([true, { on: true, x: 0, y: -3000, sure: true }, '철골H-200×100×5.5×8 · 615.100 → 205.000 kg |  | −410.100 | ≥ −410.100 | 단가 없음']);
   // 넣은 거리를 잘못 넣으면 앞의 값으로 두고 말한다
   type('같은 자리로 보는 거리(mm)', '-3');
   expect(panel().querySelector('[role=status]')!.textContent).toBe('0에서 200 사이의 수를 넣으십시오. 앞의 값으로 두었습니다.');

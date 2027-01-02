@@ -192,11 +192,47 @@ function pieceOf(loops: Loops, slack: number): Piece | null {
 }
 const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-4;
 
+/**
+ * 칸의 변에 점을 옮기고 나면 창의 옆면이 그 변에 포개져, 위와 아래의 두 조각이 폭이 0인 목으로 이어져 보일 수 있다(834차): 한 장으로 세고 가장 좁은 데를 0이라고 했다.
+ * 같은 데를 오가는 변을 지우고 고리로 다시 잇는다. 일의 양: 칸의 변에 놓인 변과 점의 수의 곱(칸 하나에 몇 개다)
+ */
+function unpinched(rings: readonly Vec2[][], x0: number, y0: number, x1: number, y1: number): Vec2[][] {
+  const same = (p: Vec2, q: Vec2): boolean => Math.abs(p.x - q.x) < 1e-9 && Math.abs(p.y - q.y) < 1e-9;
+  const rim = (p: Vec2, q: Vec2): Axis | null => ([x0, x1].some((v) => p.x === v && q.x === v) ? 'y' : [y0, y1].some((v) => p.y === v && q.y === v) ? 'x' : null);
+  const edges = rings.flatMap((r) => r.map((p, i): [Vec2, Vec2] => [p, r[(i + 1) % r.length]!]));
+  const pts = rings.flat();
+  // 칸의 변을 거꾸로 가는 것이 있을 때만: 겉은 반시계, 구멍은 시계로 돌아 칸의 아래 변에서는 오른쪽으로, 오른쪽 변에서는 위로 간다
+  const back = edges.some(([p, q]) => ((ax) => ax !== null && (ax === 'y' ? (q.y - p.y) * (p.x === x1 ? 1 : -1) : (q.x - p.x) * (p.y === y0 ? 1 : -1)) < -1e-9)(rim(p, q)));
+  if (!back) return [...rings];
+  let left = edges.flatMap(([p, q]): [Vec2, Vec2][] => {
+    const ax = rim(p, q);
+    if (!ax) return [[p, q]];
+    const way = Math.sign(q[ax] - p[ax]);
+    const other: Axis = ax === 'x' ? 'y' : 'x';
+    const on = pts.filter((v) => v[other] === p[other] && (v[ax] - p[ax]) * way > 1e-9 && (q[ax] - v[ax]) * way > 1e-9).sort((a, b) => (a[ax] - b[ax]) * way);
+    return [p, ...on, q].slice(1).map((v, i, l) => [i ? l[i - 1]! : p, v]);
+  });
+  left = left.filter(([p, q], i) => !same(p, q) && !left.some(([a, b], k) => k !== i && same(a, q) && same(b, p)));
+  const out: Vec2[][] = [];
+  while (left.length) {
+    const ring = [left[0]![0]];
+    let tip = left.shift()![1];
+    while (!same(tip, ring[0]!)) {
+      const k = left.findIndex(([a]) => same(a, tip));
+      if (k < 0) return [...rings];
+      ring.push(tip);
+      tip = left.splice(k, 1)[0]![1];
+    }
+    out.push(ring);
+  }
+  return out;
+}
+
 /** 네모 하나로 자른 조각들. 칸의 변에서 slack 안의 점은 그 변으로 */
 function cellPieces(loops: Loops, x0: number, y0: number, x1: number, y1: number, slack: number): Piece[] {
   let l = side(side(side(side(loops, 'x', x0, true), 'x', x1, false), 'y', y0, true), 'y', y1, false);
   const to = (v: number, a: number, b: number): number => (Math.abs(v - a) < slack ? a : Math.abs(v - b) < slack ? b : v);
-  l = l.map((r) => tidy(r.map((p) => ({ x: to(p.x, x0, x1), y: to(p.y, y0, y1) })))).filter((r) => r.length > 2 && Math.abs(areaOf([r])) > EPS);
+  l = unpinched(l.map((r) => r.map((p) => ({ x: to(p.x, x0, x1), y: to(p.y, y0, y1) }))), x0, y0, x1, y1).map(tidy).filter((r) => r.length > 2 && Math.abs(areaOf([r])) > EPS);
   const [outs, holes] = [l.filter((r) => areaOf([r]) > 0), l.filter((r) => areaOf([r]) < 0)];
   return outs.flatMap((o) => pieceOf([o, ...holes.filter((r) => outs.length === 1 || within([o], r[0]!.x, r[0]!.y))], slack) ?? []);
 }

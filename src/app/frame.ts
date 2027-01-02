@@ -33,7 +33,7 @@ import { nameOrder } from './nameorder';
 import { inkOf } from './planink';
 import { middleTextHeight, placeTable, placedTable, refitOps, tableDiffers } from './sheettable';
 
-const KEY = 'opencad.frame.v1';
+export const KEY = 'opencad.frame.v1';
 const EVERY: Rect = [-1e12, -1e12, 1e12, 1e12];
 export type Why = Bad | 'none' | 'size' | 'floor' | 'twice' | 'clash';
 export interface Fault {
@@ -378,6 +378,8 @@ function dimWord(d: DimensionEntity, doc: CadDocument): Word[] {
 export type { FrameRow, SideHow };
 
 const sets = new WeakMap<DocState, FrameQty>();
+/** 그 도면에서 값을 정한 적이 있는지: 처음 값으로만 본 것은 아니다(834차 — 두 판을 견줄 때 어느 쪽 설정이 있는지) */
+export const knownFrame = (st: DocState): boolean => fileGet(KEY, st) !== undefined || [...st.doc.blocks].some(([k, b]) => /^\*(MODEL|PAPER)_SPACE/i.test(k) && b.entities.some((e) => !!e.xdata && !!readTableMark(e)));
 export function frameOf(app: App, st: DocState): FrameQty {
   let s = sets.get(st);
   if (!s) sets.set(st, (s = new FrameQty(app, st)));
