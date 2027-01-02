@@ -100,6 +100,18 @@ describe('지반', () => {
     expect([whole(0), whole(20)]).toEqual([2800, 2050]);
   });
 
+  it('꺾인 땅의 귀는 튀는 점이 아니다: 성한 이웃이 둘뿐인 귀와, 비탈에 점이 몇 개뿐인 귀(835차)', () => {
+    // 폭 8 m인 마루(x 23 ~ 31)의 양쪽이 1 m에 0.79 m씩 낮아지는 둑에 6.5 × 10.3 m 격자로 찍었다. (39, 61.8)의 높이만 0으로 잘못 적음: 전에는 그 오른쪽의 가장자리 점도 5 m 튀었다고 했다
+    const dam = (x: number, y: number): number => +(30 - 0.79 * Math.max(0, Math.abs(x - 27) - 4) - 0.014 * y).toFixed(2);
+    const g = buildGround(shots(Array.from({ length: 64 }, (_, k): Z => ((x, y) => [x, y, k === 54 ? 0 : dam(x, y)])((k >> 3) * 6.5, (k % 8) * 10.3))), [])!;
+    expect(g.odd.map((o) => [o.at.x, +o.at.y.toFixed(1), o.by])).toEqual([[39, 61.8, 0]]);
+    // 마루(x 125까지) 너머의 비탈에 점이 넷뿐이고 모두 한 면 위에 있다: 가장 낮은 귀와 그 이웃은 튀는 점이 아니다
+    const h = (x: number, y: number): number => +(38 - 0.5 * Math.max(0, x - 125) + 0.011 * y).toFixed(2);
+    const spots: Z[] = [[0, 0], [60, 0], [125, 0], [122.1, 13.7], [125, 29.6], [60, 60], [0, 90], [90, 100], [125, 150], [0, 195], [60, 195], [125, 195], [172.6, 41.8], [172.2, 109.9], [179.6, 194.7], [179.6, 0]].map(([x, y]): Z => [x!, y!, h(x!, y!)]);
+    expect(buildGround(shots(spots), [])!.odd).toEqual([]);
+    // 같은 데에 정말 튀는 점을 적으면 말한다
+    expect(buildGround(shots(spots.map((p, i): Z => (i === 15 ? [p[0], p[1], p[2] - 40] : p))), [])!.odd.map((o) => o.at.x)).toEqual([179.6]);
+  });
   it('등고선은 점의 높이를 꼭 지나도 갈라지지 않고, 평평한 데에 어지러운 선을 내지 않으며, 매끈하게 해도 서로 지나지 않는다', () => {
     const net = (l: Z[]): Parameters<typeof contours>[0] & { hard: Uint8Array } => ((g) => ({ ...g.tin, dead: g.dead }))(buildGround(shots(l), [])!);
     // 뿔: 가운데 10, 축을 따라 1 m에 1씩 낮다. 짝수 높이는 점의 높이와 같다. 등고선은 한 대각선이 2(10 - z)인 마름모

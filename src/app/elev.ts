@@ -212,7 +212,7 @@ export class Elevs {
       const rim = r.rim.map((e) => e.a);
       const deep = widest([{ xs: rim.map((p) => p.x), ys: rim.map((p) => p.y) }]);
       const ring = rim.map(back);
-      return [{ r, walls, rim, deep, at: back(deep), ring, ...nameIn(texts, ring) }];
+      return [{ r, walls, rim, deep, at: back(deep), ring, ...nameIn(texts, ring, r.inner.map((l) => l.map(back))) }];
     });
     // 위에서 아래로, 왼쪽에서 오른쪽으로
     list.sort((a, b) => (Math.abs(a.at.y - b.at.y) * this.k > 600 ? b.at.y - a.at.y : a.at.x - b.at.x));

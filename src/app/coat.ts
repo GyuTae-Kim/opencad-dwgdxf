@@ -49,7 +49,7 @@ export function wordOf(name: string): string {
 }
 export const keyOf = (name: string): string => upper(wordOf(name)).replace(/\s+/g, '');
 /** 방을 뜻하는 말로 끝나는 이름. 냉방과 난방은 방이 아니다 */
-const ROOM_WORD = /(?:실|^방|[^냉난]방|홀|복도|현관|창고|로비|베란다|발코니|테라스|계단|ROOM|HALL|BATH|TOILET|WC|OFFICE|KITCHEN|LOBBY|CORRIDOR|STORAGE|BALCONY|ENTRANCE|LOUNGE|PANTRY|LAUNDRY|RAUM|ZIMMER|BAD|KÜCHE|FLUR|DIELE|LAGER|室|廊下|玄関|倉庫|ホール|トイレ|キッチン|厅|走廊|仓库|厨房|卫生间|阳台)$/;
+export const ROOM_WORD = /(?:실|^방|[^냉난]방|홀|복도|현관|창고|로비|베란다|발코니|테라스|계단|ROOM|HALL|BATH|TOILET|WC|OFFICE|KITCHEN|LOBBY|CORRIDOR|STORAGE|BALCONY|ENTRANCE|LOUNGE|PANTRY|LAUNDRY|RAUM|ZIMMER|BAD|KÜCHE|FLUR|DIELE|LAGER|室|廊下|玄関|倉庫|ホール|トイレ|キッチン|厅|走廊|仓库|厨房|卫生间|阳台)$/;
 /** 방으로 읽지 못한 이름: 어느 방에도 들지 않았거나, 다른 이름의 방과 한 방으로 읽혔다(831차 — 사이가 넓게 트였거나 사이의 벽을 읽지 못함) */
 export interface Stray {
   name: string;

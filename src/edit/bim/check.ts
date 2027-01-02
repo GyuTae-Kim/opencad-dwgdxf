@@ -4,6 +4,7 @@
  *  - 입체는 닫혀 있다: 둘레가 스스로 가로지르지 않고 반시계로 돌며 넓이와 높이가 있다
  *  - 벽마다 두께 · 길이 · 높이 · 놓인 자리, 뚫린 데마다 폭 · 높이 · 밑 · 벽을 다 지나는지, 채운 것이 그 안에 드는지
  *  - 방과 기둥마다 넓이와 놓인 자리, 층의 높이
+ *  - 바닥판마다 두께 · 넓이 · 놓인 자리와 높이(위가 층의 높이), 뚫린 데의 수(835차)
  * 하나라도 어긋나면 그 까닭을 답하고 파일을 내지 않는다. 일의 양: 글의 길이와, 둘레마다 점의 수의 제곱
  */
 import type { Vec2 } from '../../core/model';
@@ -13,7 +14,7 @@ import { type Row, type StepRead, type Value, readStep } from './step';
 
 /** 객체마다 칸의 수(IFC4 ADD2 TC1의 물려받는 차례대로) */
 export const SLOTS: Record<string, number> = {
-  IFCPROJECT: 9, IFCSITE: 14, IFCBUILDING: 12, IFCBUILDINGSTOREY: 10, IFCSPACE: 11, IFCWALL: 9, IFCOPENINGELEMENT: 9, IFCDOOR: 13, IFCWINDOW: 13, IFCCOLUMN: 9,
+  IFCPROJECT: 9, IFCSITE: 14, IFCBUILDING: 12, IFCBUILDINGSTOREY: 10, IFCSPACE: 11, IFCWALL: 9, IFCOPENINGELEMENT: 9, IFCDOOR: 13, IFCWINDOW: 13, IFCCOLUMN: 9, IFCSLAB: 9,
   IFCRELAGGREGATES: 6, IFCRELCONTAINEDINSPATIALSTRUCTURE: 6, IFCRELVOIDSELEMENT: 6, IFCRELFILLSELEMENT: 6, IFCRELDEFINESBYPROPERTIES: 6, IFCELEMENTQUANTITY: 6, IFCQUANTITYLENGTH: 5, IFCQUANTITYAREA: 5, IFCQUANTITYVOLUME: 5,
   IFCCARTESIANPOINT: 1, IFCDIRECTION: 1, IFCAXIS2PLACEMENT2D: 2, IFCAXIS2PLACEMENT3D: 3, IFCLOCALPLACEMENT: 2, IFCPOLYLINE: 1, IFCRECTANGLEPROFILEDEF: 5, IFCCIRCLEPROFILEDEF: 4, IFCARBITRARYCLOSEDPROFILEDEF: 3, IFCARBITRARYPROFILEDEFWITHVOIDS: 4, IFCEXTRUDEDAREASOLID: 4,
   IFCSHAPEREPRESENTATION: 4, IFCPRODUCTDEFINITIONSHAPE: 3, IFCGEOMETRICREPRESENTATIONCONTEXT: 6, IFCGEOMETRICREPRESENTATIONSUBCONTEXT: 10, IFCUNITASSIGNMENT: 1, IFCSIUNIT: 4, IFCCONVERSIONBASEDUNIT: 4, IFCMEASUREWITHUNIT: 2, IFCDIMENSIONALEXPONENTS: 7,
@@ -157,7 +158,7 @@ export function faultsIn(src: string, m: BimModel): string[] {
     for (const [id, r] of f.rows) {
       if (SLOTS[r.name] !== r.args.length) bad.push(`#${id} ${r.name}의 칸 ${r.args.length}`);
       for (const x of r.args.flatMap(refs)) if (!f.rows.has(x)) bad.push(`#${id}가 없는 #${x}를 가리킴`);
-      if (!/^IFC(?:PROJECT|SITE|BUILDING|BUILDINGSTOREY|SPACE|WALL|OPENINGELEMENT|DOOR|WINDOW|COLUMN|REL\w+|ELEMENTQUANTITY)$/.test(r.name)) continue;
+      if (!/^IFC(?:PROJECT|SITE|BUILDING|BUILDINGSTOREY|SPACE|WALL|OPENINGELEMENT|DOOR|WINDOW|COLUMN|SLAB|REL\w+|ELEMENTQUANTITY)$/.test(r.name)) continue;
       const g = r.args[0]?.k === 'text' ? r.args[0].v : '';
       if (!/^[0-3][0-9A-Za-z_$]{21}$/.test(g) || seen.has(g)) bad.push(`이름표 ${g}`);
       seen.add(g);
@@ -166,7 +167,9 @@ export function faultsIn(src: string, m: BimModel): string[] {
     const q = new Reader(f);
     same('단위', q.mm, m.mm, 1e-9 * m.mm);
     const rel = (name: string, from: number, to: number): [number, number[]][] => q.all(name).map(([, r]) => [refs(r.args[from]!)[0]!, refs(r.args[to]!)]);
-    const voids = new Map(rel('IFCRELVOIDSELEMENT', 4, 5).map(([w, [o]]) => [o!, w]));
+    /** 벽마다의 개구부들 */
+    const voids = new Map<number, number[]>();
+    for (const [w, [o]] of rel('IFCRELVOIDSELEMENT', 4, 5)) voids.set(w, [...(voids.get(w) ?? []), o!]);
     const fills = new Map(rel('IFCRELFILLSELEMENT', 4, 5).map(([o, [d]]) => [o, d!]));
     const holds = rel('IFCRELCONTAINEDINSPATIALSTRUCTURE', 5, 4);
     const parts = rel('IFCRELAGGREGATES', 4, 5);
@@ -182,21 +185,23 @@ export function faultsIn(src: string, m: BimModel): string[] {
       const walls = own('IFCWALL');
       const spaces = ((l) => q.all('IFCSPACE').filter(([id]) => l.has(id)))(new Set(parts.filter(([s]) => s === sid).flatMap(([, l]) => l)));
       const posts = own('IFCCOLUMN');
+      const [slabs, plates] = [own('IFCSLAB'), t.slabs ?? []];
       same('벽의 수', walls.length, t.walls.length, 0);
       same('방의 수', spaces.length, t.rooms.length, 0);
       same('기둥의 수', posts.length, t.posts.length, 0);
+      same('바닥판의 수', slabs.length, plates.length, 0);
       if (bad.length) return;
-      const solid = (what: string, x: Thing, tall: number): Vec2[][] => {
+      const solid = (what: string, x: Thing, tall: number, z = t.z): Vec2[][] => {
         for (const s of x.solids) {
           same(`${what} 높이`, s.push[2], tall, 0.01);
           if (Math.hypot(s.push[0], s.push[1]) > 0.001) bad.push(`${what} 기울어짐`);
-          for (const p of s.rings.flat()) same(`${what} 밑`, p[2], t.z, 0.01);
+          for (const p of s.rings.flat()) same(`${what} 밑`, p[2], z, 0.01);
         }
         return x.solids.flatMap((s) => s.rings.map(plan));
       };
       /** 넓이는 0.01 %나 1 mm², 자리는 0.05 mm까지 */
-      const level = (what: string, x: Thing, want: readonly (readonly Vec2[])[], holes: readonly (readonly Vec2[])[], tall: number): void => {
-        const rings = solid(what, x, tall);
+      const level = (what: string, x: Thing, want: readonly (readonly Vec2[])[], holes: readonly (readonly Vec2[])[], tall: number, z = t.z): void => {
+        const rings = solid(what, x, tall, z);
         const area = want.reduce((n, l) => n + Math.abs(signedOf(l)), 0) - holes.reduce((n, l) => n + Math.abs(signedOf(l)), 0);
         same(`${what} 넓이`, x.solids.reduce((n, s) => n + s.flat, 0), area, Math.max(1, area * 1e-4));
         const [a, b] = [centre(x.solids.map((s) => plan(s.rings[0]!))), centre(want)];
@@ -211,7 +216,7 @@ export function faultsIn(src: string, m: BimModel): string[] {
         // 벽의 방향으로 눕혀 본다: 두께와, 뚫린 데의 자리
         const uv = (p: readonly number[]): [number, number] => ((dx, dy) => [dx * w.e.x + dy * w.e.y, dy * w.e.x - dx * w.e.y])(p[0]! - w.at.x, p[1]! - w.at.y);
         for (const p of x.solids.flatMap((s) => s.rings.flat())) if (Math.abs(uv(p)[1]) > w.t / 2 + 0.05) bad.push(`${what} 두께 밖 ${uv(p)[1]}`);
-        const mine = [...voids].filter(([, v]) => v === wid).map(([o]) => o);
+        const mine = voids.get(wid) ?? [];
         same(`${what} 뚫린 수`, mine.length, w.opens.length, 0);
         if (mine.length !== w.opens.length) return;
         mine.forEach((o, n) => {
@@ -245,6 +250,13 @@ export function faultsIn(src: string, m: BimModel): string[] {
         solid(`기둥 ${k + 1}`, x, p.tall);
         same(`기둥 ${k + 1} 넓이`, x.solids[0]!.flat, Math.PI * p.shape.r ** 2, 1);
         if (Math.hypot(x.at.o[0] - p.shape.c.x, x.at.o[1] - p.shape.c.y) > 0.05) bad.push(`기둥 ${k + 1} 자리`);
+      });
+      plates.forEach((p, k) => {
+        const x = q.thing(slabs[k]![1]);
+        level(`바닥판 ${k + 1}`, x, [p.ring], p.holes, p.t, t.z - p.t);
+        const cut = x.solids.flatMap((s) => s.rings.slice(1));
+        same(`바닥판 ${k + 1} 뚫린 수`, cut.length, p.holes.length, 0);
+        p.holes.forEach((l, i) => ((a, b) => void (cut[i] && Math.hypot(a.x - b.x, a.y - b.y) > 0.05 && bad.push(`바닥판 ${k + 1} 뚫린 데 ${i + 1} 자리`)))(cut[i] ? centre([plan(cut[i]!)]) : { x: 0, y: 0 }, centre([l])));
       });
     });
   } catch (e) {

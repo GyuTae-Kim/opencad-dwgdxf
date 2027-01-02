@@ -573,10 +573,16 @@ export function readPlan(ink: Ink, isWall: (layer: string) => boolean, axisAt: R
     const capsAt = (u: number, lo: number, hi: number): (readonly [number, number])[] => {
       const p = c.out(u, (lo + hi) / 2);
       const pad = (hi - lo) / 2 + SAME;
-      return touching(tree, p.x - pad, p.y - pad, p.x + pad, p.y + pad).flatMap((i) => {
+      const over = touching(tree, p.x - pad, p.y - pad, p.x + pad, p.y + pad).flatMap((i): [number, number][] => {
         const [a, b] = [c.into(walls[i]!.a), c.into(walls[i]!.b)];
-        return Math.abs(a.x - b.x) <= SLIP && Math.abs((a.x + b.x) / 2 - u) <= SLIP ? [[Math.min(a.y, b.y), Math.max(a.y, b.y)] as const] : [];
+        return Math.abs(a.x - b.x) <= SLIP && Math.abs((a.x + b.x) / 2 - u) <= SLIP ? [[Math.min(a.y, b.y), Math.max(a.y, b.y)]] : [];
       });
+      // 벽 두께 안에서 이어진 토막들은 나눠 그린 마구리 하나다(835차): 첫 토막만 보고 벽 두께의 반까지가 벽 끝이라고 해, 그 자리를 어느 벽에도 넣지 못했다
+      const own = over.filter(([y0, y1]) => y0 >= lo - SAME && y1 <= hi + SAME).sort((p, q) => p[0] - q[0]);
+      if (own.length < 2) return over;
+      const one: [number, number][] = [];
+      for (const [y0, y1] of own) ((last) => (last && y0 <= last[1] + SAME ? (last[1] = Math.max(last[1], y1)) : one.push([y0, y1])))(one.at(-1));
+      return [...over.filter((x) => !own.includes(x)), ...one];
     };
     c.settle((u, lo, hi) => {
       const over = capsAt(u, lo, hi);

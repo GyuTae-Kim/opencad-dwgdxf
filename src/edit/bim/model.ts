@@ -1,4 +1,4 @@
-/** 평면에서 세운 한 층(IFCEXPORT — 834차): 벽 · 뚫린 데 · 방 · 기둥. 자리와 길이는 모두 mm이고, 기준점을 뺀 도면의 방향 그대로다. 화면도 파일의 꼴도 모른다 */
+/** 평면에서 세운 층들(IFCEXPORT — 834차, 바닥판과 여러 층은 835차): 벽 · 뚫린 데 · 방 · 기둥 · 바닥판. 자리와 길이는 모두 mm이고, 기준점을 뺀 도면의 방향 그대로다. 화면도 파일의 꼴도 모른다 */
 import type { Vec2 } from '../../core/model';
 
 export type OpenKind = 'door' | 'window' | 'open' | 'unsure';
@@ -46,6 +46,14 @@ export interface BimPost {
   /** 둘레. 동그라미면 가운데와 반지름 */
   shape: { ring: Vec2[] } | { c: Vec2; r: number };
 }
+/** 바닥판 하나(835차): 위가 층의 바닥의 높이이고 두께만큼 아래로 내려간다 */
+export interface BimSlab {
+  key: string;
+  t: number;
+  ring: Vec2[];
+  /** 계단과 승강로처럼 뚫린 데의 둘레들 */
+  holes: Vec2[][];
+}
 export interface BimStorey {
   key: string;
   name: string;
@@ -55,6 +63,8 @@ export interface BimStorey {
   walls: BimWall[];
   rooms: BimRoom[];
   posts: BimPost[];
+  /** 바닥판의 두께를 넣지 않았으면 없다 */
+  slabs?: BimSlab[];
 }
 export interface BimModel {
   /** 도면의 이름 */

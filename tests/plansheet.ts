@@ -65,7 +65,7 @@ export function planApp(d: SheetDoc) {
   finalizeDocument(d.doc);
   const st = new DocState(1, d.doc, '평면.dwg', 0, 0);
   st.session = new EditSession(d.doc, () => void st.gen++);
-  const app = { active: st, docs: [st], cmd: { print() {} }, view: { overlay: {} }, commitHooks: [], pickerFor: () => pickerOf(d.doc) };
+  const app = { active: st, docs: [st], cmd: { print() {} }, view: { overlay: {} }, commitHooks: [], activated: new Set<() => void>(), pickerFor: () => pickerOf(d.doc) };
   return { st, app: app as never as import('../src/app/app').App };
 }
 export const ctx = (): import('../src/app/app').CommandContext => ({ group: Math.random(), print() {} }) as never;

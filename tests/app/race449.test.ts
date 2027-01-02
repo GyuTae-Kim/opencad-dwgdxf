@@ -256,6 +256,9 @@ const WAIT_TABLE: Record<string, number> = {
   'src/app/bill-ui.ts': 7,
   // 833차 billdiff-ui: 세는 사이 고르기를 바꾸거나 다른 것과 견주기로 했으면 끝난 뒤 한 번 더 세고 그 판일 때만 그린다. 하나는 엑셀 파일을 짓는 것. billdiff: 세는 사이 도면이 바뀌거나 닫혔으면 버린다(아래 막는 꼴)
   'src/app/billdiff-ui.ts': 2,
+  // 835차: 평면에서 IFC 만들기 — 층을 더하고 그 층의 도면을 읽는 사이 판이 다른 건물의 것이 되었으면 그만두고, 저장하려다 덜 읽은 층이 있으면 읽은 뒤 그 판일 때만 저장한다. bimhouse: 층마다의 모형의 그림을 차례로 받는 것이고, 받은 뒤 그때의 도면으로 읽는다
+  'src/app/bim-ui.ts': 2,
+  'src/app/bimhouse.ts': 1,
   'src/app/billdiff.ts': 2,
   'src/app/bill.ts': 5,
   // 817차 셋과 셋: 벽 물량과 같다
@@ -436,7 +439,7 @@ const GUARDS: [string, RegExp, string][] = [
   ['src/app/steel-ui.ts', /if \(this\.set !== set \|\| late === this\.old\) return;/, '철골 — 견주는 사이 판이 다른 도면으로 갔으면 그리지 않음(831)'],
   ['src/app/steel.ts', /return app\.active === st && !ctx\.signal\?\.aborted && this\.rows\.length/, '철골 — 자리를 찍은 뒤 다른 도면이면 넣지 않음(831)'],
   ['src/app/frame-ui.ts', /if \(this\.set !== set \|\| late === this\.old\) return;/, '보 · 기둥 — 견주는 사이 판이 다른 도면으로 갔으면 그리지 않음(815)'],
-  ['src/app/bim-ui.ts', /if \(app\.active !== st \|\| ctx\.signal\?\.aborted\) return;\n {2}const set = bimOf\(app, st\);/, '평면에서 IFC 만들기 — 모형의 그림을 받는 사이 다른 도면으로 갔으면 판을 열지 않음(834)'],
+  ['src/app/bim-ui.ts', /if \(!set \|\| app\.active !== st \|\| ctx\.signal\?\.aborted\) return;\n {2}if \(!what\) return panel\.show\(house\);/, '평면에서 IFC 만들기 — 모형의 그림을 받거나 여러 층의 도면을 읽는 사이 다른 도면으로 갔으면 판을 열지 않음(834 · 835)'],
   ['src/app/billdiff-ui.ts', /if \(this\.d === d && !this\.due\) this\.render\(\);\n {8}\} while \(this\.due\);/, '두 판의 물량 견주기 — 세는 사이 판이 닫히거나 고르기가 바뀌었으면 그리지 않고 다시 셈(833)'],
   ['src/app/billdiff.ts', /if \(gens\[0\] !== was\.gen \|\| gens\[1\] !== now\.gen \|\| !app\.docs\.includes\(was\) \|\| !app\.docs\.includes\(now\)\) return false;/, '두 판의 물량 견주기 — 세는 사이 바뀌거나 닫힌 도면의 답은 버림(833)'],
   ['src/app/bill-ui.ts', /if \(this\.set === set && ok\) this\.render\(\);/, '물량 내역서 — 모으는 사이 판이 닫히거나 다른 도면으로 갔으면 그리지 않음(818)'],
@@ -516,7 +519,7 @@ const GUARDS: [string, RegExp, string][] = [
 ];
 
 describe('449차 가) 겹치는 일 표(정적)', () => {
-  it('기다림 줄 460(118파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
+  it('기다림 줄 463(120파일)이 표와 같고, 막는 꼴 자리가 모두 있으며, 엔진 워커는 메시지·오류 둘 다 워커 같음 확인', () => {
     const fails: string[] = [];
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
@@ -536,7 +539,7 @@ describe('449차 가) 겹치는 일 표(정적)', () => {
     }
     for (const [f, n] of Object.entries(seen)) if (WAIT_TABLE[f] !== n) fails.push(`${f}: 기다림 줄 ${n}(표 ${WAIT_TABLE[f] ?? '없음'}) — 새 자리면 사이에 다른 일을 할 수 있는지 판정해 표에`);
     for (const f of Object.keys(WAIT_TABLE)) if (!(f in seen)) fails.push(`표의 ${f}에 기다림 줄이 없음 — 표에서 뺀다`);
-    if (total !== 460 || Object.keys(seen).length !== 118) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 460·118)`);
+    if (total !== 463 || Object.keys(seen).length !== 120) fails.push(`합 ${total}줄·${Object.keys(seen).length}파일(표 463·120)`);
     for (const [f, re, what] of GUARDS) if (!re.test(readFileSync(join(ROOT, f), 'utf8'))) fails.push(`${f}: 막는 꼴 없음 — ${what}`);
     const engine = readFileSync(join(ROOT, 'src/app/engine.ts'), 'utf8');
     const same = engine.split('if (this.worker !== worker) return;').length - 1;
