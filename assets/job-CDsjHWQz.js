@@ -1,0 +1,4 @@
+const d="*TITLE*",m=(n,t)=>n===d?t("글로 적은 표제란"):n;function h({at:n,value:t,raw:s}){if(s!==void 0)return[{at:n,value:t,raw:s}];const[o,c]=n.split("#");if(c)return[{at:o,value:t,range:c.split("-").map(Number)}];const i=t.split(`
+`),r=o.split("/");return r.flatMap((a,p)=>{const e=a.split("&").map(l=>l.split("*")),u=e.length>1?1:Number(e[0][1]??1),g=i.splice(0,p===r.length-1?i.length:u).join(`
+`);return e.flatMap(([l],f)=>l.split("=").map(b=>({at:b,value:f?"":g})))})}const $=(n,t)=>t.cell?`${n}:${t.cell.r},${t.cell.c}`:t.attrib===void 0?n:`${n}:${t.attrib}`,x=n=>!n.cells?.length&&!n.attribs.some(t=>t.tag.trim())&&!n.finds.some(t=>t.find),T=n=>n.reduce((t,s)=>t+(s.why?0:s.n),0),y=n=>n.reduce((t,s)=>t+(s.why?s.n:0),0);export{d as D,m as b,T as c,h as e,y as l,x as n,$ as p};
+//# sourceMappingURL=job-CDsjHWQz.js.map

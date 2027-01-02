@@ -1,0 +1,2 @@
+const _="opencad.areabasis.v1",t="OPENCAD_AREA",o=s=>!!s?.xdata?.some(a=>a.app===t),E="OPENCAD_ELEV",P="OPENCAD_TILE",c="OPENCAD_CEIL",A=s=>!!s?.xdata?.some(a=>a.app===c),i=s=>!!s?.xdata?.some(a=>a.app===P)||A(s),C="OPENCAD_CIRC",n=s=>!!s?.xdata?.some(a=>a.app===C),p=s=>s?.type==="INSERT"&&!!s.xdata?.some(a=>a.app===E),I=s=>o(s)||p(s)||i(s)||n(s);export{_ as B,c as C,E,P as T,p as a,A as b,i as c,n as d,I as e,t as f,C as g,o as i};
+//# sourceMappingURL=name-T55XH09_.js.map
