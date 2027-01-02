@@ -210,7 +210,8 @@ export function readPlan(signs: readonly { sign: Sign; kind: 'beam' | 'column'; 
       }
       const [one, two] = near;
       if (!one) bad(sign.id, 'shape', sign.c);
-      else if (two && two.fits === one.fits && two.d < one.d * 1.5 + 0.3 * sign.h && far(heartOf(shapes[one.i]!.pts), heartOf(shapes[two.i]!.pts)) > 50) bad(sign.id, 'many', sign.c);
+      // 기초의 부호가 한 테두리의 안에만 놓였으면 그것이다(835차): 겹치거나 맞닿은 기초에서 글의 끝이 옆 기초의 테두리에 닿으면 어느 것인지 모른다고 했다
+      else if (two && two.fits === one.fits && two.d < one.d * 1.5 + 0.3 * sign.h && !(foot && within(p, shapes[one.i]!.pts) && !within(p, shapes[two.i]!.pts)) && far(heartOf(shapes[one.i]!.pts), heartOf(shapes[two.i]!.pts)) > 50) bad(sign.id, 'many', sign.c);
       else if (size && !one.fits) bad(sign.id, 'sizes', sign.c, girthText(shapes[one.i]!));
       else if (owner.has(one.i) || gone.has(one.i)) {
         // 한 기둥에 부호가 둘: 같은 이름이면 두 번 적은 것이다

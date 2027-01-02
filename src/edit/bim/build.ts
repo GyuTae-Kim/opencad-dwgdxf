@@ -1,15 +1,17 @@
 /**
- * 한 층을 IFC4의 글로 적는다(IFCEXPORT — 834차). 벽은 평면의 조각을 곧게 올린 입체이고, 문과 창은 벽을 뚫은 개구부와 그 자리를 채운 것이다.
+ * 층들을 IFC4의 글로 적는다(IFCEXPORT — 834차, 바닥판은 835차). 벽은 평면의 조각을 곧게 올린 입체이고, 문과 창은 벽을 뚫은 개구부와 그 자리를 채운 것이다.
  * 근거(읽은 쪽, buildingSMART IFC4 ADD2 TC1): IfcWall · IfcOpeningElement · IfcDoor · IfcWindow · IfcSpace · IfcBuildingStorey · IfcExtrudedAreaSolid · IfcConversionBasedUnit · IfcSurfaceStyleRendering · IfcGloballyUniqueId · Qto_WallBaseQuantities · Qto_SpaceBaseQuantities · Qto_ColumnBaseQuantities
  *  - 벽의 개구부는 벽의 배치에 놓고 벽을 가로질러 누운 쪽으로 밀어낸다. 문과 창은 개구부의 배치에 놓는다. x = 폭, z = 높이
  *  - 층의 Elevation은 배치의 z와 같다. 방은 층에 모으고(IfcRelAggregates), 벽 · 기둥 · 문 · 창은 층에 담는다(IfcRelContainedInSpatialStructure). 개구부는 담지 않는다
  *  - 방의 번호는 Name, 이름은 LongName
+ *  - 835차에 읽은 쪽: IfcSlab · IfcSlabTypeEnum · Qto_SlabBaseQuantities · IfcArbitraryProfileDefWithVoids · Qto_BuildingStoreyBaseQuantities, 그리고 여기서 적는 객체마다의 칸의 차례(쪽의 목록은 docs/CHANGELOG.md)
+ *  - 층의 Elevation은 「대개 구조 바닥판의 위」이고 층고(GrossHeight)는 바닥판의 위에서 위층 바닥판의 위까지다: 바닥판은 층의 높이에서 두께만큼 아래로 놓고, 층고에 두께를 더하지 않는다
  * 도면에 없어 정한 것: 문과 창의 꼴은 뚫린 자리를 벽 두께만큼 채운 네모다. 문이 열리는 쪽은 적지 않는다. 개구부는 벽의 두 면 밖으로 50 mm씩 길게 뚫는다(명세는 벽보다 길어도 된다고 한다): 겹친 면이 얇게 남아 보이지 않게
  * 일의 양: 벽과 문과 방의 점의 수
  */
 import type { Vec2 } from '../../core/model';
 import { guidOf } from './guid';
-import { type BimModel, type BimOpen, type BimPost, type BimRoom, type BimStorey, type BimWall, joined, ringOf, signedOf } from './model';
+import { type BimModel, type BimOpen, type BimPost, type BimRoom, type BimSlab, type BimStorey, type BimWall, joined, ringOf, signedOf } from './model';
 import { DERIVED, type Ref, StepText, typed, whole, word } from './step';
 
 /** 개구부를 벽의 두 면 밖으로 더 뚫는 길이(mm) */
@@ -19,7 +21,7 @@ const SI: readonly (readonly [number, string | null])[] = [[0.001, 'MICRO'], [1,
 const NAMED: readonly (readonly [number, string])[] = [[25.4, 'INCH'], [304.8, 'FOOT'], [914.4, 'YARD']];
 const like = (a: number, b: number): boolean => Math.abs(a / b - 1) < 1e-9;
 /** 종류마다의 색: 빨강 · 초록 · 파랑, 비치는 몫 */
-const PAINT = { wall: [0.86, 0.84, 0.8, 0], door: [0.62, 0.42, 0.24, 0], window: [0.55, 0.78, 0.92, 0.5], room: [0.55, 0.75, 0.55, 0.75], post: [0.6, 0.62, 0.66, 0] } as const;
+const PAINT = { wall: [0.86, 0.84, 0.8, 0], door: [0.62, 0.42, 0.24, 0], window: [0.55, 0.78, 0.92, 0.5], room: [0.55, 0.75, 0.55, 0.75], post: [0.6, 0.62, 0.66, 0], slab: [0.72, 0.72, 0.7, 0] } as const;
 
 export function ifcText(m: BimModel, when: string, by: string): string {
   const s = new StepText();
@@ -140,11 +142,25 @@ export function ifcText(m: BimModel, when: string, by: string): string {
     amounts(p.key, post, 'Qto_ColumnBaseQuantities', [['LENGTH', 'Length', p.tall], ['AREA', 'CrossSectionArea', flat / 1e6], ['VOLUME', 'GrossVolume', (flat * p.tall) / 1e9]]);
     return post;
   };
+  /** 바닥판: 위가 층의 높이다. 뚫린 데는 둘레 안의 둘레로 적는다(명세는 개구부로 뚫는 것도 허락한다) */
+  const slabOf = (p: BimSlab, at: Ref): Ref => {
+    const ring = ringOf(p.ring);
+    const o = ring[0]!;
+    const to = (l: readonly Vec2[]): Vec2[] => ringOf(l).map((q) => ({ x: q.x - o.x, y: q.y - o.y }));
+    const holes = p.holes.map(to).filter((l) => l.length > 2);
+    const item = prism(to(ring), holes, p.t);
+    paint([item], 'slab');
+    const slab = s.add('IFCSLAB', id(p.key), null, null, null, null, place(at, o.x, o.y, -p.t), shape([item]), null, word('FLOOR'));
+    const [gross, net] = [signedOf(ring), signedOf(ring) - holes.reduce((n, l) => n + signedOf(l), 0)];
+    const round = ring.reduce((n, q, i) => ((r) => n + Math.hypot(r.x - q.x, r.y - q.y))(ring[(i + 1) % ring.length]!), 0);
+    amounts(p.key, slab, 'Qto_SlabBaseQuantities', [['LENGTH', 'Width', p.t], ['LENGTH', 'Perimeter', round], ['AREA', 'GrossArea', gross / 1e6], ['AREA', 'NetArea', net / 1e6], ['VOLUME', 'GrossVolume', (gross * p.t) / 1e9], ['VOLUME', 'NetVolume', (net * p.t) / 1e9]]);
+    return slab;
+  };
   const storeyOf = (t: BimStorey): Ref => {
     const at = place(houseAt, 0, 0, t.z);
     const storey = s.add('IFCBUILDINGSTOREY', id(t.key), null, say(t.name), null, null, at, null, null, word('ELEMENT'), len(t.z));
     if (t.high !== null) amounts(t.key, storey, 'Qto_BuildingStoreyBaseQuantities', [['LENGTH', 'GrossHeight', t.high]]);
-    const own = [...t.walls.flatMap((w) => wallOf(w, at)), ...t.posts.map((p) => postOf(p, at))];
+    const own = [...t.walls.flatMap((w) => wallOf(w, at)), ...t.posts.map((p) => postOf(p, at)), ...(t.slabs ?? []).map((p) => slabOf(p, at))];
     if (own.length) s.add('IFCRELCONTAINEDINSPATIALSTRUCTURE', id(t.key, 'holds'), null, null, null, own, storey);
     group(t.key, storey, t.rooms.map((r) => roomOf(r, at)));
     return storey;

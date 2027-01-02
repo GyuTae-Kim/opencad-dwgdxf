@@ -14,10 +14,10 @@ import { isRoomName, pickName } from './rooms';
 type RoomText = { lines: readonly string[]; c: Vec2; corners: Vec2[]; h: number; tag: string };
 /** 방의 이름이 될 수 있는 글들 */
 export const roomTexts = (labels: Ink['labels'], skip: ReadonlySet<string> = new Set()): RoomText[] => labels.filter((l) => !l.tips && l.corners.length === 4 && !skip.has(l.text)).map((l) => ({ lines: l.lines ?? [l.text], c: l.c, corners: [...l.corners], h: l.h, tag: '' }));
-/** 고리 안에 적힌 글에서 고른 이름(없으면 빈 글)과 그 글들(전개도 819차와 함께 쓴다) */
-export function nameIn(texts: readonly RoomText[], ring: readonly Vec2[]): { name: string; words: string[] } {
+/** 고리 안에 적힌 글에서 고른 이름(없으면 빈 글)과 그 글들(전개도 819차와 함께 쓴다). inner = 그 안에 따로 선 것의 둘레: 중정 안의 건물에 적은 이름은 중정의 이름이 아니다(835차) */
+export function nameIn(texts: readonly RoomText[], ring: readonly Vec2[], inner: readonly (readonly Vec2[])[] = []): { name: string; words: string[] } {
   const box = ring.reduce<[number, number, number, number]>((b, p) => [Math.min(b[0], p.x), Math.min(b[1], p.y), Math.max(b[2], p.x), Math.max(b[3], p.y)], [Infinity, Infinity, -Infinity, -Infinity]);
-  const inside = texts.filter((t) => t.c.x >= box[0] && t.c.x <= box[2] && t.c.y >= box[1] && t.c.y <= box[3] && inRing(ring, t.c));
+  const inside = texts.filter((t) => t.c.x >= box[0] && t.c.x <= box[2] && t.c.y >= box[1] && t.c.y <= box[3] && inRing(ring, t.c) && !inner.some((l) => inRing(l, t.c)));
   return { name: pickName(inside, { x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2 })?.text ?? '', words: inside.flatMap((t) => [...t.lines]) };
 }
 export interface PlanRoomAt {

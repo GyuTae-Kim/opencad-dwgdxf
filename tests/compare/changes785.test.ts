@@ -244,6 +244,12 @@ describe('짝짓기', () => {
     expect((await changes(d.doc, a.doc)).map(word).sort()).toEqual(['add INSERT', 'add INSERT', 'add INSERT', 'add INSERT', 'del INSERT', 'del INSERT', 'del INSERT', 'move TEXT 180,0', 'move TEXT 80,0'].sort());
   });
 
+  it('핸들 없이 두 치수가 함께 늘어 하나의 새 값이 다른 것의 옛 값과 같아도 저마다 제자리에서 늘어난 것이다. 선도 같다(835차)', async () => {
+    const [b, a] = [new Doc(), new Doc()];
+    for (const [d, more] of [[b, 0], [a, 100]] as const)
+      [dim(0, 0, 5300 + more, 0, -900), dim(9000, 0, 14400 + more, 0, -900), line(0, 3000, 5300 + more, 3000), line(9000, 3000, 14400 + more, 3000), text(0, 9000, '도면'), circle(500, 9000, 120)].forEach((e, i) => d.add(e, more ? (0x900 + 3 * i).toString(16).toUpperCase() : undefined));
+    expect((await changes(b.doc, a.doc)).map((c) => `${c.before?.type} ${c.kinds.join('+')}`).sort()).toEqual(['DIMENSION dim', 'DIMENSION dim', 'LINE shape', 'LINE shape']);
+  });
   it('핸들 없이도 자리가 그대로인 글과 한 끝이 그대로인 선은 짝이고, 이어 그린 선은 아니다', async () => {
     const { d, name, walls } = room();
     const long = d.add(line(0, 900, 300, 900));

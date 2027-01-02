@@ -377,12 +377,19 @@ class Finder {
     const kinds = new Kinds(this.tol);
     const by = await this.sort(kinds, false);
     const others = by.size ? await this.others(kinds, by, false) : new Map<number, Vec2[]>();
+    let seats: [Spots<Item>, Spots<Item>] | null = null;
+    /** 둘 다 제자리에 저마다의 짝이 있다(835차): 치수 5,300과 5,400이 함께 100씩 늘면 5,400이 둘 사이에 하나씩이라, 앞의 5,400이 뒤의 5,400으로 옮겨 가고 5,300은 지워지고 5,500이 생긴 것으로 보았다 */
+    const stays = (b: Item, a: Item): boolean => {
+      if (b.e.type !== 'DIMENSION' && b.e.type !== 'LINE') return false;
+      seats ??= [this.tips(this.left(this.listB)), this.tips(this.left(this.listA))];
+      return this.atTips(seats[1], b).some((o) => o !== a && !o.mate && this.stretched(b, o)) && this.atTips(seats[0], a).some((o) => o !== b && !o.mate && this.stretched(o, a));
+    };
     for (const [id, g] of by) {
       const { bs, as } = g;
       const same = others.get(id) ?? [];
       if (same.length) g.same = this.places(same);
       const t = bs.length === as.length ? (bs.length === 1 ? shiftOf(bs[0]!, as[0]!) : this.cover(bs, as)) : null;
-      if (!t) continue;
+      if (!t || (bs.length === 1 && !isStill(t, this.tol) && stays(bs[0]!, as[0]!))) continue;
       const sure = (bs.length === 1 ? !same.length : !same.length || !this.onGrid(t, bs, same)) && this.telling(bs[0]!, t);
       // 하나씩뿐이지만 흔한 꼴이면 옮김만 적어 둔다: 다른 꼴이 같은 만큼 옮겨졌으면 우연이 아니다
       if (sure || !same.length) this.moves.vote(t, `#${id}`, sure);
@@ -542,16 +549,24 @@ class Finder {
     }
     const [p, q] = [this.left(this.listB), this.left(this.listA)];
     if (!p.length || !q.length) return;
-    const ends = new Spots<Item>(this.tol, q.reduce((m, x) => Math.max(m, Math.abs(x.f.at.x) + x.f.size, Math.abs(x.f.at.y) + x.f.size), 0));
-    for (const a of q) for (const v of a.f.verts) ends.add(`${family(a.e)}\n${a.e.layer.toUpperCase()}`, v, a);
-    await this.settle(p, (b) => {
-      const near = new Set<Item>();
-      for (const v of b.f.verts) {
-        const l = ends.near(`${family(b.e)}\n${b.e.layer.toUpperCase()}`, v);
-        if (l.length <= CROWD) for (const a of l) near.add(a);
-      }
-      return [...near].flatMap((a) => (this.stretched(b, a) ? [[a, this.link(b, a)] as [Item, Link]] : []));
-    });
+    const ends = this.tips(q);
+    await this.settle(p, (b) => this.atTips(ends, b).flatMap((a) => (this.stretched(b, a) ? [[a, this.link(b, a)] as [Item, Link]] : [])));
+  }
+
+  /** 점마다의 자리: 같은 종류이고 같은 도면층인 것만 만난다 */
+  private tips(l: readonly Item[]): Spots<Item> {
+    const s = new Spots<Item>(this.tol, l.reduce((m, x) => Math.max(m, Math.abs(x.f.at.x) + x.f.size, Math.abs(x.f.at.y) + x.f.size), 0));
+    for (const x of l) for (const v of x.f.verts) s.add(`${family(x.e)}\n${x.e.layer.toUpperCase()}`, v, x);
+    return s;
+  }
+  /** 그것과 점을 함께 쓰는 것들 */
+  private atTips(s: Spots<Item>, x: Item): Item[] {
+    const near = new Set<Item>();
+    for (const v of x.f.verts) {
+      const l = s.near(`${family(x.e)}\n${x.e.layer.toUpperCase()}`, v);
+      if (l.length <= CROWD) for (const o of l) near.add(o);
+    }
+    return [...near];
   }
 
   /** 묶음을 따라 옮겨지면서 글이나 유형이 바뀐 것으로 볼 만한지 */

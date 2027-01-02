@@ -2,6 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { WallQty, wasText } from '../src/app/wallqty';
 import { type WallCfg, cfgOf, readTableMark, tableMark } from '../src/edit/wallqty/mark';
+import { facesOf } from '../src/edit/wallqty/faces';
+import { type Curve, pieceToCurve } from '../src/edit/hatch/curves';
+import { buildGraph } from '../src/edit/hatch/graph';
 import { PlanDoc, planApp } from './plansheet';
 
 const H: Partial<WallCfg> = { tall: 3000, door: 2100, window: 1200 };
@@ -37,6 +40,29 @@ describe('벽 읽기', () => {
         (d: PlanDoc) => (box(d, 0, 2900, 6000, 3000), box(d, 2900, 0, 3200, 6000)),
       ].map((f) => said(read(f))),
     ).toEqual(['200: 7.800', '200: 7.800', '100: 3.000 | 200: 6.000', '100: 6.000 | 300: 3.000', '100: 5.700 | 300: 6.000']);
+  });
+  it('마구리를 한 줄 위에서 두 토막으로 나눠 그려도 벽 끝은 온 두께다. 한 면이 짧은 벽 끝에서(835차)', () => {
+    // 가로 벽 150(y 1,675 ~ 1,825)의 1,700 트인 데: 오른쪽 끝의 벽은 위 면이 340뿐이고(세로 벽의 문이 바로 위에 붙음) 마구리를 1,750에서 나눴다. 전에는 벽 끝을 반 두께로 읽어 트인 데를 어느 벽에도 넣지 못했다
+    const q = read((d) => {
+      d.path([835, 1675], [0, 1675], [0, 1825], [835, 1825], [835, 1675]);
+      d.path([2535, 1750], [2535, 1675], [2875, 1675], [2875, -1000], [3025, -1000], [3025, 1675], [6000, 1675], [6000, 1825], [3025, 1825], [2875, 1825], [2535, 1825], [2535, 1750]);
+      d.path([2875, 2725], [2875, 4000], [3025, 4000], [3025, 2725], [2875, 2725]);
+      d.layer('문');
+      d.line(3025, 2725, 3925, 2725);
+      d.arc(3025, 2725, 900, 270, 360);
+    });
+    expect([said(q), q.rows[0]!.sum.opens, q.rows[0]!.sum.doors]).toEqual(['150: 10.850', 1, 1]);
+  });
+  it('세로에 가까운 긴 선이 찾는 칸의 경계 곁 어디에 놓여도, 거기서 0.5 mm 못 미쳐 끝난 선과 만난다(835차)', () => {
+    // 두 방을 나누는 세로줄에 가로줄이 0.5 mm 못 미친다. 찾는 칸은 500 mm라(3 × 2 m 안에 선 96개) 그 경계의 앞뒤로 0.1 mm씩 옮겨 본다: 전에는 1,500에서 가로줄이 매달린 선으로 버려져 아래위가 한 방이 되었다
+    const ticks = Array.from({ length: 90 }, (_, i) => [2000 + 10 * i, 1900, 2000 + 10 * i, 1905]);
+    const missed: number[] = [];
+    for (let x = 1498; x < 1502; x += 0.1) {
+      const lines = [[0, 0, 3000, 0], [3000, 0, 3000, 2000], [3000, 2000, 0, 2000], [0, 2000, 0, 0], [x, 0, x + 0.3, 2000], [0, 900, x - 0.4, 900], ...ticks];
+      const g = buildGraph(lines.flatMap(([x0, y0, x1, y1]): Curve[] => ((c) => (c ? [c] : []))(pieceToCurve({ k: 'line', a: { x: x0!, y: y0! }, b: { x: x1!, y: y1! } }))), { mergeTol: 3, sampleTol: 2, gapTol: 0 });
+      if (facesOf(g).faces.length !== 4) missed.push(x);
+    }
+    expect(missed).toEqual([]);
   });
   it('비스듬한 벽은 가운데 줄로 재고, m와 인치 도면도 같다', () => {
     const h = 75 * Math.SQRT2;

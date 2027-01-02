@@ -1,6 +1,7 @@
 /** 834차: 평면에서 IFC 만들기(IFCEXPORT) — ISO 10303-21의 글 쓰고 읽기, 늘 같은 이름표, 벽 · 문 · 창 · 방 · 기둥을 넣은 높이로 세우기, 비운 높이와 모르는 자리를 말하기, 지은 글이 어긋나면 내지 않기. 답은 손셈이다 */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type BimSet, bimOf } from '../src/app/bim';
+import type { BimSet } from '../src/app/bim';
+import { bimOf } from '../src/app/bimhouse';
 import { wallsOf } from '../src/app/wallqty';
 import { ifcText } from '../src/edit/bim/build';
 import { faultsIn } from '../src/edit/bim/check';

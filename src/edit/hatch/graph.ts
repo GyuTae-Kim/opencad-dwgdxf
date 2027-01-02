@@ -128,9 +128,9 @@ class SegGrid {
         ya = ay;
         yb = by;
       } else {
-        // 이 칸 열에 걸친 x 범위(선분 밖으로 늘이지 않는다)
-        const xa = Math.min(bx, Math.max(ax, this.ox + i * c));
-        const xb = Math.min(bx, Math.max(ax, this.ox + (i + 1) * c));
+        // 이 칸 열에 eps까지 걸친 x 범위(선분 밖으로 늘이지 않는다). eps를 빼면 세로에 가까운 긴 선이 칸의 경계 바로 곁에 놓일 때 옆 열에는 한쪽 끝의 칸에만 들어, 거기서 1 mm 못 미쳐 끝난 선이 만나지 못했다(835차)
+        const xa = Math.min(bx, Math.max(ax, this.ox + i * c - eps));
+        const xb = Math.min(bx, Math.max(ax, this.ox + (i + 1) * c + eps));
         ya = ay + (by - ay) * Math.min(1, (xa - ax) / dx);
         yb = ay + (by - ay) * Math.min(1, (xb - ax) / dx);
       }

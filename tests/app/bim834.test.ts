@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** 834차: 평면에서 IFC 만들기의 판(IFCEXPORT) — 비운 값을 말하고, 값을 넣고, 모르는 자리를 정하고, 줄을 누르고, 평면에 보이고, 기준점을 찍고, 저장한다. 답은 손셈이다 */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { bimOf } from '../../src/app/bim';
+import { bimOf } from '../../src/app/bimhouse';
 import { ifcExport } from '../../src/app/bim-ui';
 import * as files from '../../src/app/export';
 import * as free from '../../src/app/freerect';
